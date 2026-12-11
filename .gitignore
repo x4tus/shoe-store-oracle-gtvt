@@ -1,0 +1,30 @@
+# Maven / Java
+shoe-store-backend/target/
+shoe-store-backend/uploads/
+*.log
+*.jar
+!shoe-store-backend/.mvn/wrapper/maven-wrapper.jar
+
+# Node / Vite
+shoe-store-frontend/node_modules/
+shoe-store-frontend/dist/
+shoe-store-frontend/.vite/
+
+# Environment & Secrets (TUYỆT ĐỐI KHÔNG commit file chứa key/secret)
+.env
+.env.*
+!.env.example
+*.local
+
+# Oracle dumps & local raw backups
+oracle.zip
+oracle/
+*.dmp
+*.bak
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+Thumbs.db
+.DS_Store

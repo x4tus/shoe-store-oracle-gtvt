@@ -1,0 +1,11 @@
+* text=auto
+
+# Giữ LF cho script Linux/Docker, Maven wrapper và file SQL để không lỗi trên macOS/Linux/Docker
+*.sh text eol=lf
+mvnw text eol=lf
+*.sql text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf

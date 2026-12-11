@@ -1,0 +1,204 @@
+@import "tailwindcss";
+
+/* ============================================================
+   SHOPEE-STYLE DESIGN TOKENS (xem UI_GUIDE.md)
+   ============================================================ */
+@theme {
+  --color-shp: #ee4d2d;
+  --color-shp-dark: #d73211;
+  --color-shp-light: #fff1ee;
+  --color-shp-soft: #ffeee8;
+  --color-shp-bg: #f5f5f5;
+  --color-shp-text: #222222;
+  --color-shp-muted: #757575;
+  --color-shp-border: #e8e8e8;
+  --color-shp-yellow: #ffce3d;
+  --color-shp-green: #26aa99;
+  --font-sans: 'Roboto', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--color-shp-bg);
+    color: var(--color-shp-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@layer components {
+  /* Container 1200px giống Shopee */
+  .shp-container {
+    width: 100%;
+    max-width: 1200px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  /* Header gradient cam đặc trưng */
+  .shp-header-bg {
+    background: linear-gradient(-180deg, #f53d2d, #f63);
+  }
+
+  /* Khối trắng bo nhẹ + bóng mờ */
+  .shp-card {
+    background: #fff;
+    border-radius: 3px;
+    box-shadow: 0 1px 1px 0 rgba(0, 0, 0, 0.05);
+  }
+
+  /* Tiêu đề section kiểu "DANH MỤC", "GỢI Ý HÔM NAY" */
+  .shp-section-title {
+    font-size: 16px;
+    font-weight: 500;
+    color: rgba(0, 0, 0, 0.54);
+    text-transform: uppercase;
+  }
+
+  /* Viền thư bưu điện ở trang Thanh toán */
+  .shp-airmail {
+    height: 3px;
+    width: 100%;
+    background-position-x: -30px;
+    background-size: 116px 3px;
+    background-image: repeating-linear-gradient(
+      45deg,
+      #6fa6d6,
+      #6fa6d6 33px,
+      transparent 0,
+      transparent 41px,
+      #f18d9b 0,
+      #f18d9b 74px,
+      transparent 0,
+      transparent 82px
+    );
+  }
+
+  /* Nút lựa chọn biến thể (màu, size) có tick góc phải */
+  .shp-option {
+    position: relative;
+    min-width: 5rem;
+    padding: 0 12px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid rgba(0, 0, 0, 0.09);
+    border-radius: 2px;
+    background: #fff;
+    color: rgba(0, 0, 0, 0.8);
+    font-size: 14px;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+    overflow: hidden;
+  }
+  .shp-option:hover:not(:disabled) {
+    border-color: var(--color-shp);
+    color: var(--color-shp);
+  }
+  .shp-option.is-active {
+    border-color: var(--color-shp);
+    color: var(--color-shp);
+  }
+  .shp-option.is-active::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    border: 7px solid transparent;
+    border-right-color: var(--color-shp);
+    border-bottom-color: var(--color-shp);
+  }
+  .shp-option.is-active::before {
+    content: '✓';
+    position: absolute;
+    right: 0;
+    bottom: -2px;
+    font-size: 8px;
+    line-height: 1;
+    color: #fff;
+    z-index: 1;
+  }
+  .shp-option:disabled {
+    color: rgba(0, 0, 0, 0.26);
+    background: #fafafa;
+    cursor: not-allowed;
+  }
+
+  /* Nhãn giảm giá dạng cờ vàng góc phải ảnh */
+  .shp-discount-flag {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 38px;
+    padding: 2px 0 4px;
+    background: rgba(255, 212, 36, 0.95);
+    text-align: center;
+    line-height: 1.1;
+  }
+  .shp-discount-flag::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: -4px;
+    border-color: transparent rgba(255, 212, 36, 0.95);
+    border-style: solid;
+    border-width: 0 19px 4px;
+  }
+
+  /* Ticket voucher có răng cưa bên trái */
+  .shp-voucher {
+    position: relative;
+    display: flex;
+    background: #fff;
+    border-radius: 2px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    overflow: hidden;
+  }
+  .shp-voucher-left {
+    position: relative;
+    width: 96px;
+    flex-shrink: 0;
+    background: var(--color-shp);
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 8px 4px;
+  }
+  .shp-voucher-left::before {
+    content: '';
+    position: absolute;
+    left: -4px;
+    top: 0;
+    bottom: 0;
+    width: 8px;
+    background: radial-gradient(circle at 0 6px, #f5f5f5 3px, transparent 3.5px) 0 0 / 8px 12px repeat-y;
+  }
+
+  /* Thanh scroll ngang mảnh */
+  .shp-scroll-x {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+}
+
+/* Ant Design tinh chỉnh nhẹ cho đúng chất Shopee */
+.ant-btn-primary {
+  box-shadow: none !important;
+}
+.ant-table-thead > tr > th {
+  font-weight: 500 !important;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
