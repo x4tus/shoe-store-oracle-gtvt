@@ -799,8 +799,12 @@ COMPOUND TRIGGER
                 RAISE_APPLICATION_ERROR(-20031, 'Sản phẩm "' || v_ten_sp || '" hiện không còn được mở bán.');
             END IF;
 
-            :NEW.don_gia          := NVL(:NEW.don_gia, v_gia_ban);
-            :NEW.gia_von          := NVL(:NEW.gia_von, v_gia_nhap);
+            IF :NEW.don_gia IS NULL OR :NEW.don_gia = 0 THEN
+                :NEW.don_gia := v_gia_ban;
+            END IF;
+            IF :NEW.gia_von IS NULL OR :NEW.gia_von = 0 THEN
+                :NEW.gia_von := v_gia_nhap;
+            END IF;
             :NEW.ten_sp_snapshot  := NVL(:NEW.ten_sp_snapshot, v_ten_sp);
             :NEW.mau_sac_snapshot := NVL(:NEW.mau_sac_snapshot, v_ten_mau);
             :NEW.size_eu_snapshot := NVL(:NEW.size_eu_snapshot, v_size_eu);

@@ -38,5 +38,4 @@ export const MEMBER_TIER_META = {
   KIM_CUONG: { label: 'Kim Cương', color: 'geekblue' },
 };
 
-export const FALLBACK_SHOE_IMG =
-  'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=800&q=80';
+export const FALLBACK_SHOE_IMG = '/images/shoes/den.jpg';

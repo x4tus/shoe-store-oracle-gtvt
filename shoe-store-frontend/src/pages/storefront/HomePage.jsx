@@ -31,7 +31,7 @@ const HERO_SLIDES = [
     cta: 'Mua Ngay',
     to: '/san-pham',
     bg: 'from-[#ee4d2d] via-[#f53d2d] to-[#ff7337]',
-    img: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=85',
+    img: '/images/shoes/do.jpg',
   },
   {
     id: 2,
@@ -41,7 +41,7 @@ const HERO_SLIDES = [
     cta: 'Xem Giày Chạy Bộ',
     to: '/san-pham?danhMucSlug=giay-chay-bo',
     bg: 'from-[#1a3c6e] via-[#205295] to-[#2c74b3]',
-    img: 'https://images.unsplash.com/photo-1587563871167-1ee9c731aefb?auto=format&fit=crop&w=900&q=85',
+    img: '/images/shoes/xanh-duong.jpg',
   },
   {
     id: 3,
@@ -51,7 +51,7 @@ const HERO_SLIDES = [
     cta: 'Khám Phá Sneaker',
     to: '/san-pham?danhMucSlug=sneaker-thuong-ngay',
     bg: 'from-[#b8292f] via-[#d73211] to-[#ee4d2d]',
-    img: 'https://images.unsplash.com/photo-1539185441755-769473a23570?auto=format&fit=crop&w=900&q=85',
+    img: '/images/shoes/kem.jpg',
   },
 ];
 

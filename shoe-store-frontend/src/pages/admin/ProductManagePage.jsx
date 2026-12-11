@@ -63,6 +63,19 @@ function SectionTitle({ title, subtitle, extra }) {
   );
 }
 
+const COLOR_PRESET_IMAGES = [
+  { key: 'den', label: 'Đen', match: ['đen', 'den', 'black'], url: '/images/shoes/den.jpg', hex: '#111111' },
+  { key: 'trang', label: 'Trắng', match: ['trắng', 'trang', 'white'], url: '/images/shoes/trang.jpg', hex: '#FFFFFF' },
+  { key: 'do', label: 'Đỏ', match: ['đỏ', 'do', 'red'], url: '/images/shoes/do.jpg', hex: '#D92D20' },
+  { key: 'xanh-navy', label: 'Xanh Navy', match: ['navy'], url: '/images/shoes/xanh-navy.jpg', hex: '#1D3557' },
+  { key: 'xam', label: 'Xám', match: ['xám', 'xam', 'gray', 'grey'], url: '/images/shoes/xam.jpg', hex: '#6B7280' },
+  { key: 'kem', label: 'Kem', match: ['kem', 'cream', 'beige'], url: '/images/shoes/kem.jpg', hex: '#F5F0E6' },
+  { key: 'xanh-la', label: 'Xanh Lá', match: ['lá', 'la', 'green'], url: '/images/shoes/xanh-la.jpg', hex: '#16A34A' },
+  { key: 'cam', label: 'Cam', match: ['cam', 'orange'], url: '/images/shoes/cam.jpg', hex: '#EA580C' },
+  { key: 'xanh-duong', label: 'Xanh Dương', match: ['dương', 'duong', 'blue'], url: '/images/shoes/xanh-duong.jpg', hex: '#2563EB' },
+  { key: 'hong', label: 'Hồng Pastel', match: ['hồng', 'hong', 'pink'], url: '/images/shoes/hong.jpg', hex: '#F472B6' },
+];
+
 export default function ProductManagePage() {
   const { message } = App.useApp();
   const [products, setProducts] = useState([]);
@@ -164,6 +177,32 @@ export default function ProductManagePage() {
       setDrawerOpen(true);
     } catch (err) {
       message.error(err.message);
+    }
+  };
+
+  const handleUsePresetImage = async (preset) => {
+    if (!activeProd) return;
+    setUploading(true);
+    try {
+      const resp = await fetch(preset.url);
+      const blob = await resp.blob();
+      const file = new File([blob], `${preset.key}.jpg`, { type: 'image/jpeg' });
+      const fd = new FormData();
+      fd.append('files', file);
+      const targetColor =
+        uploadColor ||
+        colors.find((c) => preset.match.some((m) => (c.tenMau || '').toLowerCase().includes(m)))?.maMau;
+      if (targetColor) fd.append('maMau', targetColor);
+      await axiosClient.post(`/admin/products/${activeProd.summary.maSp}/images`, fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      message.success(`Đã gắn ảnh mẫu màu ${preset.label} & đồng bộ biến thể!`);
+      await openSkuDrawer(activeProd.summary.maSp);
+      loadMaster();
+    } catch (err) {
+      message.error(err.message || 'Không thể gắn ảnh mẫu');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -937,6 +976,27 @@ export default function ProductManagePage() {
                   </Space>
                 }
               />
+
+              <div className="mb-3 rounded-[2px] border border-[#e8e8e8] bg-[#fafafa] p-2.5">
+                <div className="mb-2 text-[12px] font-medium text-[#555]">
+                  Hoặc chọn nhanh ảnh giày mẫu 1 màu (tự khớp màu đang chọn):
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {COLOR_PRESET_IMAGES.map((p) => (
+                    <Tooltip key={p.key} title={`Gắn ảnh mẫu màu ${p.label}`}>
+                      <button
+                        type="button"
+                        disabled={uploading}
+                        onClick={() => handleUsePresetImage(p)}
+                        className="flex cursor-pointer items-center gap-1.5 rounded-[2px] border border-[#e0e0e0] bg-white px-2 py-1 text-[11px] text-[#333] transition hover:border-shp hover:text-shp disabled:opacity-50"
+                      >
+                        <img src={p.url} alt={p.label} className="h-6 w-6 rounded-[2px] object-cover" />
+                        <span>{p.label}</span>
+                      </button>
+                    </Tooltip>
+                  ))}
+                </div>
+              </div>
 
               {(activeProd.images || []).length === 0 ? (
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có ảnh nào cho sản phẩm này" />

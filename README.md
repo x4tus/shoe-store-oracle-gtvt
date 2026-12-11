@@ -43,7 +43,12 @@ Mở `.env` điền khóa `VNPAY_TMN_CODE` / `VNPAY_HASH_SECRET` (đăng ký San
 ```bash
 docker compose up -d --build
 ```
-- Lần đầu tiên Docker sẽ tự kéo Oracle 23ai Free, tự tạo tablespace `TS_SHOE_DATA`, user `SHOE_USER`, 24 bảng, 12 trigger, 8 view và nạp đầy đủ dữ liệu mẫu (mất khoảng 1–2 phút). Các lần khởi động sau chỉ mất ~10 giây.
+- Lần đầu tiên Docker sẽ tự kéo Oracle 23ai Free, tự tạo tablespace `TS_SHOE_DATA`, user `SHOE_USER`, 24 bảng, 13 trigger, 8 view và nạp đầy đủ **bộ dữ liệu demo chuẩn chỉnh** (22 mẫu giày, 66 biến thể SKU, 42 đơn hàng trải đều 6 tháng, 14 phiếu nhập kho, 18 khách hàng đủ 4 hạng, 10 nhân viên cây 3 tầng, 9 voucher, 24 đánh giá & 10 ảnh giày studio 1 màu local chạy mượt kể cả khi mất mạng). Các lần khởi động sau chỉ mất ~10 giây.
+- **Nếu máy bạn đã dựng Docker từ bản cũ và vừa `git pull` bản dữ liệu mới**, chạy 1 lệnh sau để nạp lại dữ liệu mới nhất vào Oracle:
+  ```bash
+  docker exec shoe-store-oracle sh -c "cd /opt/shoe_sql && echo EXIT | sqlplus -L -S SHOE_USER/ShoeUser_2026@localhost:1521/FREEPDB1 @run_all_shoe_user.sql"
+  ```
+  *(Hoặc reset sạch hoàn toàn volume: `docker compose down -v && docker compose up -d`).*
 - Kiểm tra trạng thái:
   ```bash
   docker ps
@@ -76,7 +81,8 @@ npm run dev
 | **Quản lý cửa hàng** | `minh.tq@shoestore.vn` | `0981000001` | `/admin/dashboard` — Dashboard Lãi/Lỗ, Đơn hàng (Bulk + In), SP/SKU, Kho, Voucher, Nhân sự & CRM 360° |
 | **Thu ngân POS** | `mai.nt@shoestore.vn` | `0981000006` | `/admin/pos` — Quầy thu ngân POS (in hóa đơn), Đơn hàng & Đánh giá |
 | **Thủ kho (WMS)** | `tuan.dm@shoestore.vn` | `0981000003` | `/admin/warehouse` — Tồn kho & Định giá, Đóng gói xuất kho (Pick List/Packing Slip), Nhập kho, Kiểm kê `KIEM_KE`, Thẻ kho |
-| **Khách hàng (Hạng Bạc)** | `an.nguyen@gmail.com` | `0901112233` | `/` & `/tai-khoan` — Mua hàng, Mua ngay, Giỏ hàng Shopee, Kho Voucher, Sổ địa chỉ Google Maps VN, Đánh giá |
+| **Khách hàng (Kim Cương)** | `an.nguyen@gmail.com` | `0901112233` | `/` & `/tai-khoan` — Hạng `KIM_CUONG`, có sẵn 4 đôi (3 hãng) trong Giỏ hàng Shopee, Kho Voucher, 2 địa chỉ & nhiều đơn mẫu |
+| **Khách hàng (Vàng)** | `binh.tran@gmail.com` | `0902223344` | `/` & `/tai-khoan` — Hạng `VANG`, có cả đơn hoàn thành & đơn trả hàng hoàn tiền |
 
 ---
 
