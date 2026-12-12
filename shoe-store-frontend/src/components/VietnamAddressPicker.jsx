@@ -40,6 +40,21 @@ const pinIcon = L.divIcon({
 let cachedProvinces = null;
 const provinceTreeCache = new Map();
 
+function vnIncludes(label, input) {
+  const nLabel = String(label || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
+  const nInput = String(input || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim();
+  return !nInput || nLabel.includes(nInput);
+}
+
 function isInVietnam(lat, lng) {
   return (
     Number.isFinite(lat) &&
@@ -369,12 +384,26 @@ export default function VietnamAddressPicker({
     };
   }, [tinhThanh, provinces]);
 
-  const currentWards = useMemo(() => {
-    if (!quanHuyen || districts.length === 0) return [];
+  const matchedProvinceObj = useMemo(() => {
+    if (!tinhThanh || provinces.length === 0) return null;
+    return matchProvinceStrict(provinces, [tinhThanh]);
+  }, [tinhThanh, provinces]);
+
+  const matchedDistrictObj = useMemo(() => {
+    if (!quanHuyen || districts.length === 0) return null;
     const normD = normalizeVn(quanHuyen);
-    const found = districts.find((d) => d.name === quanHuyen || normalizeVn(d.name) === normD);
-    return found?.wards || [];
+    return districts.find((d) => d.name === quanHuyen || normalizeVn(d.name) === normD) || null;
   }, [quanHuyen, districts]);
+
+  const currentWards = useMemo(() => {
+    return matchedDistrictObj?.wards || [];
+  }, [matchedDistrictObj]);
+
+  const matchedWardObj = useMemo(() => {
+    if (!xaPhuong || currentWards.length === 0) return null;
+    const normW = normalizeVn(xaPhuong);
+    return currentWards.find((w) => w.name === xaPhuong || normalizeVn(w.name) === normW) || null;
+  }, [xaPhuong, currentWards]);
 
   const moveMapTo = (lat, lng, zoom = 16) => {
     if (!isInVietnam(lat, lng)) return;
@@ -693,8 +722,8 @@ export default function VietnamAddressPicker({
             loading={loadingAdmin}
             placeholder="Chọn Tỉnh / Thành phố"
             className="w-full"
-            value={tinhThanh || undefined}
-            optionFilterProp="label"
+            value={matchedProvinceObj?.name || tinhThanh || undefined}
+            filterOption={(input, option) => vnIncludes(option?.label, input)}
             options={provinces.map((p) => ({ value: p.name, label: p.name }))}
             onChange={(val) => {
               emit({ tinhThanh: val || '', quanHuyen: '', xaPhuong: '' });
@@ -713,8 +742,8 @@ export default function VietnamAddressPicker({
             disabled={!tinhThanh}
             placeholder={tinhThanh ? 'Chọn Quận / Huyện' : 'Chọn Tỉnh/Thành trước'}
             className="w-full"
-            value={quanHuyen || undefined}
-            optionFilterProp="label"
+            value={matchedDistrictObj?.name || quanHuyen || undefined}
+            filterOption={(input, option) => vnIncludes(option?.label, input)}
             options={districts.map((d) => ({ value: d.name, label: d.name }))}
             onChange={(val) => {
               emit({ quanHuyen: val || '', xaPhuong: '' });
@@ -733,8 +762,8 @@ export default function VietnamAddressPicker({
             disabled={!quanHuyen}
             placeholder={quanHuyen ? 'Chọn Phường / Xã' : 'Chọn Quận/Huyện trước'}
             className="w-full"
-            value={xaPhuong || undefined}
-            optionFilterProp="label"
+            value={matchedWardObj?.name || xaPhuong || undefined}
+            filterOption={(input, option) => vnIncludes(option?.label, input)}
             options={currentWards.map((w) => ({ value: w.name, label: w.name }))}
             onChange={(val) => {
               emit({ xaPhuong: val || '' });
