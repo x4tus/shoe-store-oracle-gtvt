@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, App, Button, Empty, Form, Input, Modal, Radio, Select, Switch, Tag } from 'antd';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Alert, App, Button, Empty, Form, Input, Modal, Radio, Select, Spin, Switch, Tag } from 'antd';
 import {
   BankOutlined,
   CarOutlined,
@@ -47,7 +47,7 @@ const ADDRESS_TYPE_LABELS = {
 };
 
 const EMPTY_LOC = {
-  tinhThanh: '',
+  tinhThanh: 'Thành phố Hà Nội',
   quanHuyen: '',
   xaPhuong: '',
   duongSoNha: '',
@@ -59,7 +59,7 @@ export default function CheckoutPage() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const { user } = useAuthStore();
-  const { items: cartItems, selectedIds, fetchCart } = useCartStore();
+  const { items: cartItems, selectedIds, loading: cartLoading, loaded: cartLoaded, fetchCart } = useCartStore();
   const {
     selectedCode,
     selectVoucher,
@@ -361,16 +361,17 @@ export default function CheckoutPage() {
 
       // Xóa voucher đã chọn; nếu mua ngay thì xóa session Buy Now (giữ nguyên giỏ hàng!)
       clearSelectedVoucher();
+      sessionStorage.setItem('shoe_last_order_done', String(Date.now()));
       if (isBuyNow) {
         sessionStorage.removeItem('shoe_buy_now_item');
       } else {
         await fetchCart();
       }
 
-      // VNPay thật: chuyển hướng thẳng sang cổng VNPay (không giả lập nút thanh toán!)
+      // VNPay thật: dùng location.replace để bấm Back không quay lại trang thanh toán rỗng!
       if (pttt === 'VNPAY' && data?.vnpayPaymentUrl) {
         message.loading('Đang chuyển hướng sang cổng thanh toán VNPay...', 2);
-        window.location.href = data.vnpayPaymentUrl;
+        window.location.replace(data.vnpayPaymentUrl);
         return;
       }
 
@@ -420,6 +421,11 @@ export default function CheckoutPage() {
       setRetryingVnpay(false);
     }
   };
+
+  // Chặn chưa đăng nhập truy cập /thanh-toan
+  if (!user) {
+    return <Navigate to="/dang-nhap" replace state={{ from: location.pathname + location.search }} />;
+  }
 
   // ==================== MÀN HÌNH HOÀN TẤT ĐƠN HÀNG ====================
   if (createdOrder) {
@@ -571,6 +577,24 @@ export default function CheckoutPage() {
     );
   }
 
+  // Chặn hiển thị trang thanh toán rỗng khi nhấn Back hoặc khi chưa tải xong giỏ hàng
+  if (!isBuyNow && (!cartLoaded || cartLoading)) {
+    return (
+      <div className="shp-container py-20 text-center">
+        <Spin size="large" tip="Đang tải thông tin thanh toán..." />
+      </div>
+    );
+  }
+
+  if (checkoutItems.length === 0) {
+    const recentlyOrdered = Number(sessionStorage.getItem('shoe_last_order_done') || 0);
+    if (recentlyOrdered && Date.now() - recentlyOrdered < 5 * 60 * 1000) {
+      sessionStorage.removeItem('shoe_last_order_done');
+      return <Navigate to="/tai-khoan?tab=orders" replace />;
+    }
+    return <Navigate to={isBuyNow ? '/san-pham' : '/gio-hang'} replace />;
+  }
+
   const currentAddr = addresses.find((a) => a.maDc === selectedDc) || addresses[0];
   const totalQty = checkoutItems.reduce((sum, it) => sum + Number(it.soLuong || 0), 0);
   const activePaymentMeta = PAYMENT_OPTIONS.find((p) => p.value === selectedPayment) || PAYMENT_OPTIONS[0];
@@ -589,23 +613,6 @@ export default function CheckoutPage() {
           </span>
           <Link to={`/san-pham/${buyNowItem.slug}`} className="text-[#05a]! hover:underline">
             Quay lại sản phẩm
-          </Link>
-        </div>
-      )}
-
-      {/* Banner nhắc đăng nhập cho Guest Checkout */}
-      {!user && (
-        <div className="shp-card px-5 py-3 border-l-2 border-shp flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-shp-text">
-            Bạn đang đặt hàng nhanh không cần tài khoản (<strong>Guest Checkout</strong>). Đăng nhập để tích điểm thành
-            viên và chọn sổ địa chỉ có sẵn!
-          </span>
-          <Link
-            to="/dang-nhap"
-            state={{ from: isBuyNow ? '/thanh-toan?mode=buy-now' : '/thanh-toan' }}
-            className="text-shp font-medium hover:underline"
-          >
-            Đăng nhập ngay →
           </Link>
         </div>
       )}
@@ -760,11 +767,10 @@ export default function CheckoutPage() {
           </div>
 
           <div className="px-6 py-2.5 border-b border-shp-border/60 flex items-center gap-2 text-xs">
-            <span className="bg-[#d0011b] text-white text-[11px] px-1.5 py-0.5 rounded-[2px] font-medium leading-none">
-              Mall
+            <span className="bg-shp text-white text-[11px] px-2 py-0.5 rounded-[2px] font-medium leading-none">
+              ShoeStore
             </span>
-            <ShopOutlined className="text-shp-muted" />
-            <span className="font-medium text-shp-text">ShoeStore Chính Hãng</span>
+            <span className="font-medium text-shp-text">Đơn hàng bán trực tiếp từ hệ thống ShoeStore GTVT</span>
           </div>
 
           {checkoutItems.length === 0 ? (

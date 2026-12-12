@@ -82,7 +82,7 @@ export default function StorefrontLayout() {
   const location = useLocation();
   const { user, logout, refreshMe } = useAuthStore();
   const { tongSoLuong, items: cartItems, fetchCart, resetLocalCart } = useCartStore();
-  const { syncForUser, claimedCodes } = useVoucherStore();
+  const { syncForUser, claimedCodes, fetchAvailableVouchers } = useVoucherStore();
 
   const [brands, setBrands] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -95,7 +95,6 @@ export default function StorefrontLayout() {
 
   useEffect(() => {
     refreshMe();
-    fetchCart();
     Promise.all([
       axiosClient.get('/public/brands').catch(() => ({ data: [] })),
       axiosClient.get('/public/categories/hierarchy').catch(() => ({ data: [] })),
@@ -107,7 +106,13 @@ export default function StorefrontLayout() {
 
   useEffect(() => {
     syncForUser(user?.maTk || null);
-  }, [user?.maTk]);
+    fetchAvailableVouchers();
+    if (user?.maKh) {
+      fetchCart();
+    } else {
+      resetLocalCart();
+    }
+  }, [user?.maTk, user?.maKh]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -222,7 +227,20 @@ export default function StorefrontLayout() {
       {/* Mũi tên tam giác trắng trỏ lên icon giỏ hàng */}
       <div className="w-3 h-3 bg-white rotate-45 border-l border-t border-black/10 absolute right-5 top-0 z-10" />
       <div className="w-[400px] max-w-[92vw] bg-white rounded-[2px] shadow-[0_4px_20px_rgba(0,0,0,0.16)] border border-black/10 overflow-hidden">
-        {cartItems.length === 0 ? (
+        {!user ? (
+          <div className="py-10 px-5 text-center text-sm text-shp-muted">
+            <ShoppingCartOutlined style={{ fontSize: 42, color: 'rgba(0,0,0,0.16)' }} className="mb-3" />
+            <div className="text-shp-text font-medium mb-1">Vui lòng đăng nhập để sử dụng Giỏ hàng</div>
+            <div className="text-xs text-shp-muted mb-4">Đăng nhập hoặc đăng ký tài khoản để thêm sản phẩm và đặt mua</div>
+            <Link
+              to="/dang-nhap"
+              state={{ from: '/gio-hang' }}
+              className="inline-block bg-shp hover:bg-shp-dark text-white! text-xs px-5 py-2 rounded-[2px]"
+            >
+              Đăng Nhập / Đăng Ký
+            </Link>
+          </div>
+        ) : cartItems.length === 0 ? (
           <div className="py-12 px-4 text-center text-sm text-shp-muted">
             <ShoppingCartOutlined style={{ fontSize: 44, color: 'rgba(0,0,0,0.14)' }} className="mb-3" />
             <div>Chưa Có Sản Phẩm</div>
@@ -559,7 +577,8 @@ export default function StorefrontLayout() {
             {/* Icon Giỏ hàng màu TRẮNG tinh + Badge viên thuốc trắng chữ cam chuẩn Shopee */}
             <Dropdown popupRender={() => miniCart} placement="bottomRight" trigger={['hover']}>
               <Link
-                to="/gio-hang"
+                to={user ? '/gio-hang' : '/dang-nhap'}
+                state={user ? undefined : { from: '/gio-hang' }}
                 className="relative pt-2 px-3 shrink-0 inline-flex items-center justify-center"
                 aria-label="Giỏ hàng"
               >

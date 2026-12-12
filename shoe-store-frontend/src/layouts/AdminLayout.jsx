@@ -25,6 +25,8 @@ import {
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { useAuthStore } from '../store/useAuthStore';
+import { useCartStore } from '../store/useCartStore';
+import { useVoucherStore } from '../store/useVoucherStore';
 
 const { Header, Sider, Content } = Layout;
 
@@ -281,6 +283,8 @@ export default function AdminLayout() {
     onClick: ({ key }) => {
       if (key === 'logout') {
         logout();
+        useCartStore.getState().resetLocalCart?.();
+        useVoucherStore.getState().syncForUser(null);
         navigate('/dang-nhap', { replace: true, state: null });
       } else if (key === 'store') {
         navigate('/');

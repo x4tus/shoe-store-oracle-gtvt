@@ -118,13 +118,18 @@ public class CartAndOrderController {
     // =========================================================================
 
     @GetMapping("/api/public/vouchers/available")
-    public ApiResponse<List<KhuyenMai>> listAvailableVouchers() {
-        return ApiResponse.ok(orderService.getAvailableVouchers());
+    public ApiResponse<List<AvailableVoucherDto>> listAvailableVouchers(
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ApiResponse.ok(orderService.getAvailableVouchers(principal));
     }
 
     @PostMapping("/api/public/checkout/quote")
-    public ApiResponse<QuoteResponse> quoteCheckout(@Valid @RequestBody QuoteRequest req) {
-        return ApiResponse.ok(orderService.quoteOrder(req));
+    public ApiResponse<QuoteResponse> quoteCheckout(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody QuoteRequest req
+    ) {
+        return ApiResponse.ok(orderService.quoteOrder(principal, req));
     }
 
     @PostMapping("/api/public/orders/checkout")

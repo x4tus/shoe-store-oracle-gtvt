@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   App,
   Badge,
   Button,
@@ -16,6 +17,7 @@ import {
   Table,
   Tabs,
   Tag,
+  Timeline,
   Tooltip,
 } from 'antd';
 import {
@@ -25,18 +27,22 @@ import {
   DownloadOutlined,
   EditOutlined,
   ExclamationCircleOutlined,
+  EyeOutlined,
   FileTextOutlined,
   HistoryOutlined,
   InboxOutlined,
   PlusOutlined,
   PrinterOutlined,
   ReloadOutlined,
+  SafetyCertificateOutlined,
   SearchOutlined,
   ThunderboltOutlined,
   TruckOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import { useLocation, useOutletContext } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
+import { useAuthStore } from '../../store/useAuthStore';
 import PageHeader from '../../components/admin/PageHeader';
 import {
   printImportReceipt,
@@ -100,6 +106,9 @@ export default function WarehousePage() {
   const { message } = App.useApp();
   const location = useLocation();
   const outletCtx = useOutletContext() || {};
+  const { user } = useAuthStore();
+  const canHandoverCarrier = ['ADMIN', 'THU_KHO'].includes(user?.role || '');
+  const [auditOrderModal, setAuditOrderModal] = useState({ open: false, detail: null, loading: false });
 
   const [activeTab, setActiveTab] = useState(location.state?.tab || 'inventory');
   const [inventory, setInventory] = useState([]);
@@ -414,6 +423,17 @@ export default function WarehousePage() {
       maVanDon: `GHN${Date.now().toString().slice(-8)}`,
     });
     setHandoverModal({ open: true, order });
+  };
+
+  const openOrderAuditModal = async (maDh) => {
+    setAuditOrderModal({ open: true, detail: null, loading: true });
+    try {
+      const res = await axiosClient.get(`/admin/orders/${maDh}`);
+      setAuditOrderModal({ open: true, detail: res.data, loading: false });
+    } catch (err) {
+      message.error(err.message);
+      setAuditOrderModal({ open: false, detail: null, loading: false });
+    }
   };
 
   const submitHandover = async (vals) => {
@@ -918,7 +938,17 @@ export default function WarehousePage() {
             }
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#efefef] bg-[#fafafa] px-4 py-2.5">
+          <div className="px-4 pt-3">
+            <Alert
+              type="info"
+              showIcon
+              icon={<SafetyCertificateOutlined />}
+              className="text-xs!"
+              message="Bước 3 (Phân hệ Thủ kho): Chỉ xuất kho & bàn giao ĐVVC các đơn đã qua Bước 2 (Thu ngân / Quản lý duyệt). Tên Thủ kho xuất hàng sẽ được lưu vào LICH_SU_DON_HANG."
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#efefef] bg-[#fafafa] px-4 py-2.5 mt-3">
             <Space>
               <Button
                 size="small"
@@ -1015,9 +1045,16 @@ export default function WarehousePage() {
               {
                 title: 'Thao tác xuất kho',
                 align: 'right',
-                width: 240,
+                width: 300,
                 render: (_, r) => (
                   <Space size={6}>
+                    <Button
+                      size="small"
+                      icon={<EyeOutlined />}
+                      onClick={() => openOrderAuditModal(r.maDh)}
+                    >
+                      Dấu vết duyệt
+                    </Button>
                     <Button
                       size="small"
                       icon={<PrinterOutlined />}
@@ -1026,14 +1063,20 @@ export default function WarehousePage() {
                       In vận đơn
                     </Button>
                     {r.trangThai === 'DA_XAC_NHAN' && (
-                      <Button
-                        size="small"
-                        type="primary"
-                        icon={<TruckOutlined />}
-                        onClick={() => openHandoverModal(r)}
-                      >
-                        Bàn giao ĐVVC
-                      </Button>
+                      canHandoverCarrier ? (
+                        <Button
+                          size="small"
+                          type="primary"
+                          icon={<TruckOutlined />}
+                          onClick={() => openHandoverModal(r)}
+                        >
+                          Bàn giao ĐVVC
+                        </Button>
+                      ) : (
+                        <Tag color="blue" className="m-0! text-[11px]!">
+                          Chỉ Thủ kho xuất
+                        </Tag>
+                      )
                     )}
                   </Space>
                 ),
@@ -1125,6 +1168,14 @@ export default function WarehousePage() {
               },
               { title: 'Người lập', dataIndex: 'tenNhanVien' },
               {
+                title: 'Ghi chú & Dấu vết xác nhận',
+                render: (_, r) => (
+                  <span className="text-[11px] text-[#555] line-clamp-2 max-w-[260px]" title={r.receipt.ghiChu || ''}>
+                    {r.receipt.ghiChu || '—'}
+                  </span>
+                ),
+              },
+              {
                 title: 'Ngày nhập',
                 render: (_, r) => <span className="text-[12px] text-[#757575]">{formatDateTime(r.receipt.ngayNhap)}</span>,
               },
@@ -1148,49 +1199,57 @@ export default function WarehousePage() {
               {
                 title: 'Thao tác',
                 align: 'right',
-                width: 220,
+                width: 245,
                 render: (_, r) => (
                   <Space size={6}>
                     <Button size="small" icon={<PrinterOutlined />} onClick={() => printImportReceipt(r)}>
                       In phiếu
                     </Button>
                     {r.receipt.trangThai === 'NHAP_TAM' && (
-                      <Button
-                        size="small"
-                        type="primary"
-                        onClick={async () => {
-                          try {
-                            await axiosClient.put(`/admin/warehouse/imports/${r.receipt.maPn}/status?trangThai=DA_NHAP`);
-                            message.success('Đã chốt phiếu nhập & cộng tồn kho!');
-                            loadAll();
-                          } catch (err) {
-                            message.error(err.message);
-                          }
-                        }}
-                      >
-                        Chốt nhập
-                      </Button>
+                      <>
+                        <Popconfirm
+                          title="Chốt xác nhận nhập kho phiếu này?"
+                          description="Hệ thống sẽ cộng tồn kho, ghi nhận tên bạn vào chứng từ và khóa chỉnh sửa."
+                          okText="Chốt nhập kho"
+                          cancelText="Đóng"
+                          onConfirm={async () => {
+                            try {
+                              await axiosClient.put(`/admin/warehouse/imports/${r.receipt.maPn}/status?trangThai=DA_NHAP`);
+                              message.success('Đã chốt phiếu nhập kho & lưu dấu vết người xác nhận!');
+                              loadAll();
+                            } catch (err) {
+                              message.error(err.message);
+                            }
+                          }}
+                        >
+                          <Button size="small" type="primary">
+                            Chốt nhập
+                          </Button>
+                        </Popconfirm>
+                        <Popconfirm
+                          title="Hủy phiếu nhập nháp này?"
+                          okText="Hủy phiếu nháp"
+                          cancelText="Đóng"
+                          onConfirm={async () => {
+                            try {
+                              await axiosClient.put(`/admin/warehouse/imports/${r.receipt.maPn}/status?trangThai=DA_HUY`);
+                              message.success('Đã hủy phiếu nhập nháp & lưu dấu vết người thao tác');
+                              loadAll();
+                            } catch (err) {
+                              message.error(err.message);
+                            }
+                          }}
+                        >
+                          <Button size="small" danger>
+                            Hủy nháp
+                          </Button>
+                        </Popconfirm>
+                      </>
                     )}
                     {r.receipt.trangThai === 'DA_NHAP' && (
-                      <Popconfirm
-                        title="Hủy phiếu nhập kho này?"
-                        description="Hệ thống sẽ hoàn trừ tồn kho tương ứng cho các SKU."
-                        okText="Xác nhận hủy"
-                        cancelText="Đóng"
-                        onConfirm={async () => {
-                          try {
-                            await axiosClient.put(`/admin/warehouse/imports/${r.receipt.maPn}/status?trangThai=DA_HUY`);
-                            message.success('Đã hủy phiếu nhập & hoàn trừ tồn kho');
-                            loadAll();
-                          } catch (err) {
-                            message.error(err.message);
-                          }
-                        }}
-                      >
-                        <Button size="small" danger>
-                          Hủy
-                        </Button>
-                      </Popconfirm>
+                      <Tag color="green" className="m-0! text-[11px]!">
+                        Đã chốt sổ
+                      </Tag>
                     )}
                   </Space>
                 ),
@@ -1920,6 +1979,97 @@ export default function WarehousePage() {
             </Form.Item>
           </div>
         </Form>
+      </Modal>
+
+      {/* ==================== MODAL XEM DẤU VẾT PHÊ DUYỆT ĐƠN TRƯỚC KHI XUẤT KHO ==================== */}
+      <Modal
+        title={
+          auditOrderModal.detail?.order
+            ? `Dấu vết phê duyệt & SKU xuất kho — ${auditOrderModal.detail.order.maCodeDh}`
+            : 'Dấu vết phê duyệt đơn hàng'
+        }
+        open={auditOrderModal.open}
+        width={620}
+        footer={
+          <Button type="primary" onClick={() => setAuditOrderModal({ open: false, detail: null, loading: false })}>
+            Đóng
+          </Button>
+        }
+        onCancel={() => setAuditOrderModal({ open: false, detail: null, loading: false })}
+      >
+        {auditOrderModal.loading ? (
+          <div className="py-10 text-center text-xs text-[#757575]">Đang tải dấu vết phê duyệt...</div>
+        ) : auditOrderModal.detail?.order ? (
+          <div className="space-y-4 mt-3">
+            <Descriptions bordered size="small" column={2}>
+              <Descriptions.Item label="Người nhận">{auditOrderModal.detail.order.tenNguoiNhan}</Descriptions.Item>
+              <Descriptions.Item label="SĐT">{auditOrderModal.detail.order.sdtNguoiNhan}</Descriptions.Item>
+              <Descriptions.Item label="Địa chỉ giao" span={2}>
+                {auditOrderModal.detail.order.diaChiGiaoHang || '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Thanh toán">
+                <Tag color={PAYMENT_STATUS_META[auditOrderModal.detail.order.trangThaiTt]?.color || 'default'} className="m-0!">
+                  {PAYMENT_STATUS_META[auditOrderModal.detail.order.trangThaiTt]?.label || auditOrderModal.detail.order.trangThaiTt}
+                </Tag>{' '}
+                ({auditOrderModal.detail.order.phuongThucTt})
+              </Descriptions.Item>
+              <Descriptions.Item label="Tổng tiền">
+                <strong className="text-shp">{formatVnd(auditOrderModal.detail.order.tongThanhToan)}</strong>
+              </Descriptions.Item>
+            </Descriptions>
+
+            <div>
+              <div className="text-xs font-medium text-[#222] mb-2">Danh sách SKU cần soạn &amp; đóng gói</div>
+              <div className="divide-y divide-[#efefef] border border-[#e8e8e8] rounded-[2px]">
+                {(auditOrderModal.detail.items || []).map(({ item, maSku }) => (
+                  <div key={item.maCtdh} className="px-3 py-2 flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-medium text-[#222]">{item.tenSpSnapshot}</div>
+                      <div className="text-[#757575]">
+                        <code>{maSku}</code> · {item.mauSacSnapshot} · Size {item.sizeEuSnapshot}
+                      </div>
+                    </div>
+                    <Tag color="volcano" className="m-0! font-medium">
+                      SL: {item.soLuong}
+                    </Tag>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-xs font-medium text-[#222] mb-2.5">
+                Lịch sử phê duyệt &amp; Người chịu trách nhiệm (LICH_SU_DON_HANG)
+              </div>
+              <Timeline
+                items={(auditOrderModal.detail.timelineEntries?.length
+                  ? auditOrderModal.detail.timelineEntries
+                  : auditOrderModal.detail.timeline || []
+                ).map((t) => ({
+                  color: t.trangThaiMoi === 'DA_HUY' ? 'red' : t.trangThaiMoi === 'HOAN_THANH' ? 'green' : '#ee4d2d',
+                  children: (
+                    <div className="space-y-1 text-xs">
+                      <div>
+                        <strong>{ORDER_STATUS_META[t.trangThaiMoi]?.label || t.trangThaiMoi}</strong>{' '}
+                        <span className="text-[#757575]">· {formatDateTime(t.thoiGian)}</span>
+                      </div>
+                      {t.tenNguoiThaoTac && (
+                        <div className="inline-flex items-center gap-1 rounded-[2px] border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] text-blue-800">
+                          <UserOutlined />
+                          <span>
+                            Người xác nhận: <strong>{t.tenNguoiThaoTac}</strong>
+                            {t.chucVuNguoiThaoTac ? ` · ${t.chucVuNguoiThaoTac}` : ''}
+                          </span>
+                        </div>
+                      )}
+                      {t.ghiChu && <div className="text-[#555]">{t.ghiChu}</div>}
+                    </div>
+                  ),
+                }))}
+              />
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

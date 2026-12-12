@@ -44,6 +44,8 @@ public class CartAndOrderService {
     private final DiaChiKhRepository diaChiRepo;
     private final KhachHangRepository khachHangRepo;
     private final NhanVienRepository nhanVienRepo;
+    private final TaiKhoanRepository taiKhoanRepo;
+    private final VaiTroRepository vaiTroRepo;
     private final DonHangRepository donHangRepo;
     private final ChiTietDhRepository chiTietDhRepo;
     private final LichSuDonHangRepository lichSuDhRepo;
@@ -298,21 +300,121 @@ public class CartAndOrderService {
             return gioHangRepo.findByMaKh(maKh).orElseGet(() ->
                     gioHangRepo.save(GioHang.builder().maKh(maKh).build()));
         }
-        if (sessionId == null || sessionId.isBlank()) {
-            throw new AppException("Thiếu mã phiên giỏ hàng (X-Cart-Session-Id)");
-        }
-        String sid = sessionId.trim();
-        return gioHangRepo.findBySessionId(sid).orElseGet(() ->
-                gioHangRepo.save(GioHang.builder().sessionId(sid).build()));
+        throw new AppException(
+                "Vui lòng đăng nhập bằng tài khoản Khách hàng để thêm sản phẩm vào giỏ hàng",
+                org.springframework.http.HttpStatus.UNAUTHORIZED
+        );
     }
 
     // =========================================================================
-    // 2. KHUYẾN MÃI & BÁO GIÁ REALTIME BẰNG STORED FUNCTIONS CỦA ORACLE
+    // 2. KHUYẾN MÃI THỜI GIAN THỰC (CHECK TUỔI TÀI KHOẢN & LƯỢT DÙNG)
     // =========================================================================
 
+    private static final java.util.regex.Pattern NEW_ACCOUNT_DAYS_PATTERN =
+            java.util.regex.Pattern.compile("\\[NEW_(\\d+)D\\]", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    private Integer resolveNewAccountMaxDays(KhuyenMai km) {
+        if (km == null) return null;
+        if (km.getMoTa() != null) {
+            var m = NEW_ACCOUNT_DAYS_PATTERN.matcher(km.getMoTa());
+            if (m.find()) {
+                return Integer.parseInt(m.group(1));
+            }
+        }
+        String code = km.getMaCode() != null ? km.getMaCode().toUpperCase() : "";
+        String title = (km.getTenKm() != null ? km.getTenKm() : "").toLowerCase();
+        String desc = (km.getMoTa() != null ? km.getMoTa() : "").toLowerCase();
+        if ("CHAOBANMOI".equals(code) || code.startsWith("NEW") || code.startsWith("KHACHMOI")
+                || title.contains("khách mới") || desc.contains("tài khoản mới")) {
+            return 7;
+        }
+        return null;
+    }
+
+    private record VoucherEligibility(int usedByMe, int remainingForMe, boolean eligible, String reason) {}
+
+    private VoucherEligibility evaluateVoucherForUser(KhuyenMai km, UserPrincipal principal, BigDecimal subtotalOrNull) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime startDt = km.getNgayBatDau().atStartOfDay();
+        LocalDateTime endDt = km.getNgayKetThuc().atTime(23, 59, 59);
+
+        int maxPerUser = km.getGioiHanMoiKhach() != null ? km.getGioiHanMoiKhach() : 1;
+        int usedByMe = 0;
+        if (principal != null && principal.getMaKh() != null) {
+            usedByMe = (int) donHangRepo.countActiveUsageByCustomerAndVoucher(principal.getMaKh(), km.getMaKm());
+        }
+        int remainingForMe = Math.max(0, maxPerUser - usedByMe);
+
+        if (!Integer.valueOf(1).equals(km.getTrangThai())) {
+            return new VoucherEligibility(usedByMe, remainingForMe, false, "Mã giảm giá hiện đang tạm khóa");
+        }
+        if (now.isBefore(startDt)) {
+            return new VoucherEligibility(usedByMe, remainingForMe, false, "Chưa tới thời gian áp dụng (" + km.getNgayBatDau() + ")");
+        }
+        if (now.isAfter(endDt)) {
+            return new VoucherEligibility(usedByMe, remainingForMe, false, "Mã giảm giá đã hết hạn sử dụng");
+        }
+        if (km.getSoLuongDaDung() >= km.getSoLuongToiDa()) {
+            return new VoucherEligibility(usedByMe, remainingForMe, false, "Mã giảm giá đã hết lượt phát hành");
+        }
+        if (principal != null && principal.getMaKh() != null && usedByMe >= maxPerUser) {
+            return new VoucherEligibility(usedByMe, 0, false,
+                    "Bạn đã sử dụng hết " + usedByMe + "/" + maxPerUser + " lượt của mã này");
+        }
+
+        Integer maxAccountDays = resolveNewAccountMaxDays(km);
+        if (maxAccountDays != null && principal != null && principal.getMaTk() != null) {
+            TaiKhoan tk = taiKhoanRepo.findById(principal.getMaTk()).orElse(null);
+            if (tk != null && tk.getNgayTao() != null) {
+                LocalDateTime deadline = tk.getNgayTao().plusDays(maxAccountDays);
+                if (now.isAfter(deadline)) {
+                    long daysOld = Math.max(1, java.time.Duration.between(tk.getNgayTao(), now).toDays());
+                    return new VoucherEligibility(usedByMe, 0, false,
+                            "Chỉ áp dụng cho tài khoản tạo trong vòng " + maxAccountDays + " ngày (tài khoản của bạn đã tạo " + daysOld + " ngày)");
+                }
+            }
+        }
+
+        if (subtotalOrNull != null && subtotalOrNull.compareTo(km.getDonToiThieu()) < 0) {
+            return new VoucherEligibility(usedByMe, remainingForMe, false,
+                    "Đơn hàng cần tối thiểu " + km.getDonToiThieu().toPlainString() + "đ để áp dụng mã " + km.getMaCode());
+        }
+
+        return new VoucherEligibility(usedByMe, remainingForMe, true, null);
+    }
+
     @Transactional(readOnly = true)
-    public List<KhuyenMai> getAvailableVouchers() {
-        return khuyenMaiRepo.findAvailableVouchers(LocalDate.now());
+    public List<AvailableVoucherDto> getAvailableVouchers(UserPrincipal principal) {
+        List<KhuyenMai> list = khuyenMaiRepo.findAvailableVouchers(LocalDate.now());
+        return list.stream().map(km -> {
+            Integer maxDays = resolveNewAccountMaxDays(km);
+            VoucherEligibility elig = evaluateVoucherForUser(km, principal, null);
+            int remainingQty = Math.max(0, km.getSoLuongToiDa() - km.getSoLuongDaDung());
+            return new AvailableVoucherDto(
+                    km.getMaKm(),
+                    km.getMaCode(),
+                    km.getTenKm(),
+                    km.getMoTa(),
+                    km.getLoaiGiam(),
+                    km.getGiaTriGiam(),
+                    km.getGiamToiDa(),
+                    km.getDonToiThieu(),
+                    km.getGioiHanMoiKhach(),
+                    km.getNgayBatDau(),
+                    km.getNgayKetThuc(),
+                    km.getNgayKetThuc().atTime(23, 59, 59),
+                    km.getSoLuongToiDa(),
+                    km.getSoLuongDaDung(),
+                    remainingQty,
+                    km.getTrangThai(),
+                    maxDays != null,
+                    maxDays,
+                    elig.usedByMe(),
+                    elig.remainingForMe(),
+                    elig.eligible(),
+                    elig.reason()
+            );
+        }).toList();
     }
 
     @Transactional(readOnly = true)
@@ -344,7 +446,7 @@ public class CartAndOrderService {
     }
 
     @Transactional(readOnly = true)
-    public QuoteResponse quoteOrder(QuoteRequest req) {
+    public QuoteResponse quoteOrder(UserPrincipal principal, QuoteRequest req) {
         Map<Long, Integer> sortedItems = mergeAndSortItems(req.items());
         BigDecimal tienHang = BigDecimal.ZERO;
 
@@ -370,18 +472,9 @@ public class CartAndOrderService {
         if (req.maCodeKm() != null && !req.maCodeKm().isBlank()) {
             KhuyenMai km = khuyenMaiRepo.findByMaCodeIgnoreCase(req.maCodeKm().trim())
                     .orElseThrow(() -> new AppException("Mã giảm giá \"" + req.maCodeKm().trim() + "\" không tồn tại"));
-            LocalDate today = LocalDate.now();
-            if (!Integer.valueOf(1).equals(km.getTrangThai())) {
-                throw new AppException("Mã giảm giá này hiện đang bị khóa");
-            }
-            if (today.isBefore(km.getNgayBatDau()) || today.isAfter(km.getNgayKetThuc())) {
-                throw new AppException("Mã giảm giá nằm ngoài thời gian áp dụng");
-            }
-            if (km.getSoLuongDaDung() >= km.getSoLuongToiDa()) {
-                throw new AppException("Mã giảm giá đã hết lượt sử dụng");
-            }
-            if (tienHang.compareTo(km.getDonToiThieu()) < 0) {
-                throw new AppException("Đơn hàng cần tối thiểu " + km.getDonToiThieu().toPlainString() + "đ để áp dụng mã " + km.getMaCode());
+            VoucherEligibility elig = evaluateVoucherForUser(km, principal, tienHang);
+            if (!elig.eligible()) {
+                throw new AppException(elig.reason());
             }
             tienGiam = oraclePkg.tinhTienGiam(km.getMaKm(), tienHang);
             appliedCode = km.getMaCode();
@@ -403,8 +496,14 @@ public class CartAndOrderService {
             OnlineCheckoutRequest req,
             HttpServletRequest httpRequest
     ) {
-        Long maKh = principal != null ? principal.getMaKh() : null;
-        Long maTk = principal != null ? principal.getMaTk() : null;
+        if (principal == null || principal.getMaTk() == null) {
+            throw new AppException("Vui lòng đăng nhập tài khoản để đặt mua sản phẩm", org.springframework.http.HttpStatus.UNAUTHORIZED);
+        }
+        if (principal.getMaKh() == null) {
+            throw new AppException("Vui lòng đăng nhập bằng tài khoản Khách hàng để đặt mua đơn Online", org.springframework.http.HttpStatus.FORBIDDEN);
+        }
+        Long maKh = principal.getMaKh();
+        Long maTk = principal.getMaTk();
 
         List<CheckoutItemInput> rawItems = req.items();
         List<Long> selectedCartIds = req.selectedCartItemIds();
@@ -457,6 +556,22 @@ public class CartAndOrderService {
 
         String pttt = (req.phuongThucTt() != null && !req.phuongThucTt().isBlank())
                 ? req.phuongThucTt().trim().toUpperCase() : "COD";
+
+        // Kiểm tra điều kiện mã giảm giá theo thời gian thực (hạn dùng, lượt giới hạn/khách, tuổi tài khoản khách mới)
+        if (req.maCodeKm() != null && !req.maCodeKm().isBlank()) {
+            BigDecimal estimatedSubtotal = BigDecimal.ZERO;
+            for (Map.Entry<Long, Integer> e : sortedItems.entrySet()) {
+                BienTheSp bt = bienTheRepo.findById(e.getKey())
+                        .orElseThrow(() -> AppException.notFound("Không tìm thấy biến thể #" + e.getKey()));
+                estimatedSubtotal = estimatedSubtotal.add(bt.getGiaBan().multiply(BigDecimal.valueOf(e.getValue())));
+            }
+            KhuyenMai km = khuyenMaiRepo.findByMaCodeIgnoreCase(req.maCodeKm().trim())
+                    .orElseThrow(() -> new AppException("Mã giảm giá \"" + req.maCodeKm().trim() + "\" không tồn tại"));
+            VoucherEligibility elig = evaluateVoucherForUser(km, principal, estimatedSubtotal);
+            if (!elig.eligible()) {
+                throw new AppException(elig.reason());
+            }
+        }
 
         // Nếu khách chọn VNPay thật, kiểm tra cấu hình ngay trước khi tạo đơn để tránh phát sinh đơn lỗi
         if ("VNPAY".equals(pttt) && !vnpayService.isConfigured()) {
@@ -853,50 +968,190 @@ public class CartAndOrderService {
         return getOrderDetailInternal(maDh);
     }
 
+    private record StaffActor(Long maTk, Long maNv, String hoTen, String chucVuLabel, String roleCode) {
+        String tag() {
+            return "[" + chucVuLabel + " - " + hoTen + "]";
+        }
+    }
+
+    private StaffActor resolveStaffActor(UserPrincipal staff) {
+        if (staff == null) {
+            throw new AppException("Vui lòng đăng nhập tài khoản nội bộ", org.springframework.http.HttpStatus.UNAUTHORIZED);
+        }
+        Long maNv = resolveStaffId(staff);
+        NhanVien nv = staff.getMaNv() != null ? nhanVienRepo.findById(staff.getMaNv()).orElse(null) : null;
+        if (nv != null) {
+            String title = mapChucVuLabel(nv.getChucVu(), staff.getRoleCode());
+            return new StaffActor(staff.getMaTk(), nv.getMaNv(), nv.getHoTen(), title, staff.getRoleCode());
+        }
+        String fallbackName = "ADMIN".equals(staff.getRoleCode()) ? "Quản trị viên hệ thống" : staff.getEmail();
+        String title = mapChucVuLabel(null, staff.getRoleCode());
+        return new StaffActor(staff.getMaTk(), maNv, fallbackName, title, staff.getRoleCode());
+    }
+
+    private String mapChucVuLabel(String chucVu, String roleCode) {
+        if (chucVu != null) {
+            return switch (chucVu) {
+                case "QUAN_LY" -> "Quản lý";
+                case "TRUONG_CA" -> "Trưởng ca";
+                case "THU_KHO" -> "Thủ kho";
+                case "THU_NGAN" -> "Thu ngân";
+                case "BAN_HANG" -> "NV Bán hàng";
+                default -> chucVu;
+            };
+        }
+        if (roleCode == null) return "Hệ thống";
+        return switch (roleCode) {
+            case "ADMIN" -> "Admin hệ thống";
+            case "QUAN_LY" -> "Quản lý";
+            case "THU_KHO" -> "Thủ kho";
+            case "BAN_HANG" -> "NV Bán hàng / Thu ngân";
+            case "KHACH_HANG" -> "Khách hàng";
+            default -> roleCode;
+        };
+    }
+
+    private void stampLatestTimelineNote(Long maDh, Long maTk, String note) {
+        List<LichSuDonHang> rows = lichSuDhRepo.findByMaDhOrderByThoiGianAscMaLsdhAsc(maDh);
+        if (!rows.isEmpty()) {
+            LichSuDonHang latest = rows.get(rows.size() - 1);
+            latest.setMaTkThaoTac(maTk);
+            String trimmed = note.length() > 300 ? note.substring(0, 300) : note;
+            latest.setGhiChu(trimmed);
+            lichSuDhRepo.saveAndFlush(latest);
+        }
+    }
+
     @Transactional
     public OrderDetailResponse updateOrderStatusAdmin(UserPrincipal staff, Long maDh, AdminUpdateOrderStatusRequest req) {
         String targetStatus = req.trangThaiMoi().trim().toUpperCase();
+        DonHang current = donHangRepo.findById(maDh)
+                .orElseThrow(() -> AppException.notFound("Không tìm thấy đơn hàng #" + maDh));
+        StaffActor actor = resolveStaffActor(staff);
+        String role = actor.roleCode();
+        String curStatus = current.getTrangThai();
+        boolean isOnline = !"TAI_QUAY".equals(current.getHinhThucMua());
 
-        // Phân quyền chuẩn thực tế WMS: Thủ kho chỉ được đóng gói & bàn giao vận chuyển (DA_XAC_NHAN -> DANG_GIAO)
-        if (staff != null && "THU_KHO".equals(staff.getRoleCode())) {
-            DonHang current = donHangRepo.findById(maDh)
-                    .orElseThrow(() -> AppException.notFound("Không tìm thấy đơn hàng #" + maDh));
-            if (!"DA_XAC_NHAN".equals(current.getTrangThai()) || !"DANG_GIAO".equals(targetStatus)) {
+        if (curStatus.equals(targetStatus)) {
+            throw new AppException("Đơn hàng hiện đã ở trạng thái " + targetStatus);
+        }
+
+        // Quy trình xác nhận tuần tự chặt chẽ giữa Bán hàng/Thu ngân -> Thủ kho -> Thu ngân/Quản lý
+        String auditNote;
+        String dbCancelReason = null;
+
+        if ("CHO_XAC_NHAN".equals(curStatus) && "DA_XAC_NHAN".equals(targetStatus)) {
+            if ("THU_KHO".equals(role)) {
                 throw new AppException(
-                        "Tài khoản Thủ kho chỉ có quyền đóng gói & bàn giao vận chuyển các đơn Đã xác nhận (DA_XAC_NHAN -> DANG_GIAO)",
+                        "Thủ kho không được duyệt đơn mới. Đơn cần Quản lý hoặc Nhân viên Bán hàng/Thu ngân xác nhận trước!",
                         org.springframework.http.HttpStatus.FORBIDDEN
                 );
             }
+            boolean isPrepaid = Set.of("VNPAY", "CHUYEN_KHOAN", "MOMO", "THE").contains(current.getPhuongThucTt());
+            if (isPrepaid && !"DA_THANH_TOAN".equals(current.getTrangThaiTt())) {
+                throw new AppException(
+                        "Đơn thanh toán trước (" + current.getPhuongThucTt()
+                                + ") chưa được xác nhận thu tiền. Vui lòng để Thu ngân / Quản lý xác nhận thanh toán trước khi duyệt chuyển Kho!"
+                );
+            }
+            auditNote = actor.tag() + " Đã xác nhận đơn hàng, chuyển bộ phận Kho soạn & đóng gói";
+        } else if ("DA_XAC_NHAN".equals(curStatus) && "DANG_GIAO".equals(targetStatus)) {
+            if (!"THU_KHO".equals(role) && !"ADMIN".equals(role)) {
+                throw new AppException(
+                        "Bước xuất kho, đóng gói & bàn giao vận chuyển (DA_XAC_NHAN → DANG_GIAO) bắt buộc do Thủ kho xác nhận tại phân hệ Kho hàng!",
+                        org.springframework.http.HttpStatus.FORBIDDEN
+                );
+            }
+            if (req.donViVanChuyen() == null || req.donViVanChuyen().isBlank()
+                    || req.maVanDon() == null || req.maVanDon().isBlank()) {
+                throw new AppException("Thủ kho vui lòng nhập đầy đủ Đơn vị vận chuyển và Mã vận đơn khi bàn giao xuất kho!");
+            }
+            auditNote = actor.tag() + " Xác nhận soạn hàng, xuất kho & bàn giao "
+                    + req.donViVanChuyen().trim() + " (Mã vận đơn: " + req.maVanDon().trim() + ")";
+        } else if ("DANG_GIAO".equals(curStatus) && "HOAN_THANH".equals(targetStatus)) {
+            if ("THU_KHO".equals(role)) {
+                throw new AppException(
+                        "Thủ kho chỉ phụ trách xuất kho bàn giao vận chuyển, không được chốt Hoàn thành đơn hàng!",
+                        org.springframework.http.HttpStatus.FORBIDDEN
+                );
+            }
+            if (!"DA_THANH_TOAN".equals(current.getTrangThaiTt())) {
+                throw new AppException(
+                        "Đơn hàng chưa được đối soát thu tiền (" + current.getPhuongThucTt()
+                                + "). Vui lòng để Thu ngân / Quản lý bấm Xác nhận thu tiền trước khi chốt Hoàn thành!"
+                );
+            }
+            auditNote = actor.tag() + " Xác nhận khách đã nhận hàng & hoàn tất đơn hàng";
+        } else if ("DA_HUY".equals(targetStatus)) {
+            if ("THU_KHO".equals(role)) {
+                throw new AppException("Tài khoản Thủ kho không có quyền hủy đơn hàng", org.springframework.http.HttpStatus.FORBIDDEN);
+            }
+            if (!"CHO_XAC_NHAN".equals(curStatus) && !"DA_XAC_NHAN".equals(curStatus)) {
+                throw new AppException("Chỉ được hủy đơn khi đang Chờ xác nhận hoặc Đã xác nhận (chưa giao vận chuyển)");
+            }
+            if (req.lyDo() == null || req.lyDo().isBlank()) {
+                throw new AppException("Vui lòng nhập lý do hủy đơn hàng");
+            }
+            dbCancelReason = req.lyDo().trim();
+            auditNote = actor.tag() + " Hủy đơn hàng — Lý do: " + dbCancelReason;
+        } else if ("HOAN_THANH".equals(curStatus) && "TRA_HANG".equals(targetStatus)) {
+            if (!"QUAN_LY".equals(role) && !"ADMIN".equals(role)) {
+                throw new AppException(
+                        "Chỉ Quản lý cửa hàng hoặc Admin mới có quyền phê duyệt Trả hàng & Hoàn kho!",
+                        org.springframework.http.HttpStatus.FORBIDDEN
+                );
+            }
+            if (req.lyDo() == null || req.lyDo().isBlank()) {
+                throw new AppException("Vui lòng nhập lý do trả hàng");
+            }
+            dbCancelReason = req.lyDo().trim();
+            auditNote = actor.tag() + " Phê duyệt trả hàng & hoàn tồn kho — Lý do: " + dbCancelReason;
+        } else if (!isOnline && "CHO_XAC_NHAN".equals(curStatus) && "HOAN_THANH".equals(targetStatus)) {
+            if ("THU_KHO".equals(role)) {
+                throw new AppException("Thủ kho không được chốt đơn POS tại quầy", org.springframework.http.HttpStatus.FORBIDDEN);
+            }
+            auditNote = actor.tag() + " Hoàn tất đơn POS tại quầy";
+        } else {
+            throw new AppException(
+                    "Không được nhảy cóc quy trình! Đơn Online phải đi đúng tuần tự: Chờ xác nhận (Bán hàng/Quản lý) → Đã xác nhận → Đang giao (Thủ kho xuất kho) → Hoàn thành (Thu ngân/Quản lý)."
+            );
         }
 
-        Long maNv = resolveStaffId(staff);
-        oraclePkg.setCurrentAccount(staff.getMaTk());
+        oraclePkg.setCurrentAccount(actor.maTk());
         oraclePkg.capNhatTrangThaiDonHang(
                 maDh,
                 targetStatus,
-                maNv,
-                req.lyDo(),
+                actor.maNv(),
+                dbCancelReason,
                 req.donViVanChuyen(),
                 req.maVanDon()
         );
+        entityManager.clear();
+        stampLatestTimelineNote(maDh, actor.maTk(), auditNote);
         entityManager.clear();
         return getOrderDetailInternal(maDh);
     }
 
     @Transactional
     public Map<String, Object> bulkConfirmOrders(UserPrincipal staff, List<Long> orderIds) {
-        Long maNv = resolveStaffId(staff);
-        oraclePkg.setCurrentAccount(staff.getMaTk());
+        StaffActor actor = resolveStaffActor(staff);
+        if ("THU_KHO".equals(actor.roleCode())) {
+            throw new AppException("Tài khoản Thủ kho không có quyền duyệt đơn hàng", org.springframework.http.HttpStatus.FORBIDDEN);
+        }
+        oraclePkg.setCurrentAccount(actor.maTk());
         int succeeded = 0;
         List<String> skipped = new ArrayList<>();
         for (Long maDh : orderIds) {
             DonHang dh = donHangRepo.findById(maDh).orElse(null);
             if (dh == null) continue;
-            if (!"CHO_XAC_NHAN".equals(dh.getTrangThai())) {
+            boolean isPrepaid = Set.of("VNPAY", "CHUYEN_KHOAN", "MOMO", "THE").contains(dh.getPhuongThucTt());
+            if (!"CHO_XAC_NHAN".equals(dh.getTrangThai()) || (isPrepaid && !"DA_THANH_TOAN".equals(dh.getTrangThaiTt()))) {
                 skipped.add(dh.getMaCodeDh());
                 continue;
             }
-            oraclePkg.capNhatTrangThaiDonHang(maDh, "DA_XAC_NHAN", maNv, null, null, null);
+            oraclePkg.capNhatTrangThaiDonHang(maDh, "DA_XAC_NHAN", actor.maNv(), null, null, null);
+            stampLatestTimelineNote(maDh, actor.maTk(),
+                    actor.tag() + " Duyệt xác nhận đơn hàng loạt, chuyển bộ phận Kho soạn & đóng gói");
             succeeded++;
         }
         entityManager.clear();
@@ -905,8 +1160,18 @@ public class CartAndOrderService {
 
     @Transactional
     public OrderDetailResponse recordPaymentAdmin(UserPrincipal staff, Long maDh, RecordPaymentRequest req) {
+        StaffActor actor = resolveStaffActor(staff);
+        if ("THU_KHO".equals(actor.roleCode())) {
+            throw new AppException("Tài khoản Thủ kho không có quyền xác nhận thu/hoàn tiền", org.springframework.http.HttpStatus.FORBIDDEN);
+        }
+        DonHang dh = donHangRepo.findById(maDh)
+                .orElseThrow(() -> AppException.notFound("Không tìm thấy đơn hàng #" + maDh));
         String loaiGd = (req.loaiGiaoDich() != null && !req.loaiGiaoDich().isBlank())
                 ? req.loaiGiaoDich().trim().toUpperCase() : "THU_TIEN";
+
+        if ("HOAN_TIEN".equals(loaiGd) && !"QUAN_LY".equals(actor.roleCode()) && !"ADMIN".equals(actor.roleCode())) {
+            throw new AppException("Chỉ Quản lý hoặc Admin mới có quyền xác nhận Hoàn tiền cho khách", org.springframework.http.HttpStatus.FORBIDDEN);
+        }
 
         if ("THU_TIEN".equals(loaiGd)) {
             thanhToanRepo.findByMaDhOrderByMaTtAsc(maDh).stream()
@@ -915,18 +1180,35 @@ public class CartAndOrderService {
             thanhToanRepo.flush();
         }
 
-        oraclePkg.setCurrentAccount(staff.getMaTk());
+        String pttt = req.phuongThuc().trim().toUpperCase();
+        String baseNote = (req.ghiChu() != null && !req.ghiChu().isBlank())
+                ? req.ghiChu().trim()
+                : ("HOAN_TIEN".equals(loaiGd) ? "Xác nhận hoàn tiền qua " + pttt : "Xác nhận đã thu tiền qua " + pttt);
+        String signedNote = actor.tag() + " " + baseNote;
+        if (signedNote.length() > 250) signedNote = signedNote.substring(0, 250);
+
+        oraclePkg.setCurrentAccount(actor.maTk());
         oraclePkg.ghiNhanThanhToan(
                 maDh,
-                req.phuongThuc().trim().toUpperCase(),
+                pttt,
                 req.soTien(),
                 loaiGd,
                 "THANH_CONG",
                 (req.maGiaoDich() != null && !req.maGiaoDich().isBlank()) ? req.maGiaoDich().trim() : null,
                 "00",
                 LocalDateTime.now(),
-                req.ghiChu()
+                signedNote
         );
+
+        // Ghi vết vào LICH_SU_DON_HANG để lưu rõ AI là người xác nhận thu/hoàn tiền và thời điểm
+        lichSuDhRepo.saveAndFlush(LichSuDonHang.builder()
+                .maDh(maDh)
+                .trangThaiCu(dh.getTrangThai())
+                .trangThaiMoi(dh.getTrangThai())
+                .maTkThaoTac(actor.maTk())
+                .ghiChu(signedNote + " (" + req.soTien().toPlainString() + "đ)")
+                .build());
+
         entityManager.clear();
         return getOrderDetailInternal(maDh);
     }
@@ -963,10 +1245,51 @@ public class CartAndOrderService {
         }).toList();
 
         List<LichSuDonHang> timeline = lichSuDhRepo.findByMaDhOrderByThoiGianAscMaLsdhAsc(maDh);
+        Set<Long> actorTkIds = timeline.stream()
+                .map(LichSuDonHang::getMaTkThaoTac)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, TaiKhoan> tkMap = actorTkIds.isEmpty() ? Map.of()
+                : taiKhoanRepo.findAllById(actorTkIds).stream().collect(Collectors.toMap(TaiKhoan::getMaTk, Function.identity()));
+        Map<Long, VaiTro> vtMap = vaiTroRepo.findAll().stream()
+                .collect(Collectors.toMap(VaiTro::getMaVt, Function.identity()));
+        Map<Long, NhanVien> nvByTk = nhanVienRepo.findAll().stream()
+                .filter(n -> n.getMaTk() != null)
+                .collect(Collectors.toMap(NhanVien::getMaTk, Function.identity(), (a, b) -> a));
+        Map<Long, KhachHang> khByTk = khachHangRepo.findAll().stream()
+                .filter(k -> k.getMaTk() != null)
+                .collect(Collectors.toMap(KhachHang::getMaTk, Function.identity(), (a, b) -> a));
+
+        List<OrderTimelineEntryDto> timelineEntries = timeline.stream().map(ls -> {
+            Long tkId = ls.getMaTkThaoTac();
+            String ten = "Hệ thống";
+            String chucVu = "Tự động";
+            if (tkId != null) {
+                NhanVien nv = nvByTk.get(tkId);
+                KhachHang kh = khByTk.get(tkId);
+                TaiKhoan tk = tkMap.get(tkId);
+                String roleCode = (tk != null && vtMap.get(tk.getMaVt()) != null) ? vtMap.get(tk.getMaVt()).getMaCodeVt() : null;
+                if (nv != null) {
+                    ten = nv.getHoTen();
+                    chucVu = mapChucVuLabel(nv.getChucVu(), roleCode);
+                } else if (kh != null) {
+                    ten = kh.getHoTen();
+                    chucVu = "Khách hàng";
+                } else if (tk != null) {
+                    ten = "ADMIN".equals(roleCode) ? "Admin hệ thống" : tk.getEmail();
+                    chucVu = mapChucVuLabel(null, roleCode);
+                }
+            }
+            return new OrderTimelineEntryDto(
+                    ls.getMaLsdh(), ls.getMaDh(), ls.getTrangThaiCu(), ls.getTrangThaiMoi(),
+                    tkId, ten, chucVu, ls.getGhiChu(), ls.getThoiGian()
+            );
+        }).toList();
+
         List<ThanhToan> payments = thanhToanRepo.findByMaDhOrderByMaTtAsc(maDh);
 
         String qrUrl = buildVietQrUrl(dh.getTongThanhToan(), dh.getMaCodeDh());
-        return new OrderDetailResponse(dh, summary, itemDetails, timeline, payments, qrUrl, vnpayPaymentUrl);
+        return new OrderDetailResponse(dh, summary, itemDetails, timeline, timelineEntries, payments, qrUrl, vnpayPaymentUrl);
     }
 
     private String buildVietQrUrl(BigDecimal amount, String orderCode) {

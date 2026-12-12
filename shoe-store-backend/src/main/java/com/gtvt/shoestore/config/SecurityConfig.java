@@ -72,14 +72,29 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/api/auth/**",
-                                "/api/public/**",
-                                "/api/cart/**",
+                                "/api/public/products/**",
+                                "/api/public/brands/**",
+                                "/api/public/categories/**",
+                                "/api/public/colors/**",
+                                "/api/public/sizes/**",
+                                "/api/public/vouchers/**",
+                                "/api/public/orders/lookup",
+                                "/api/public/payments/vnpay-config",
+                                "/api/public/payments/vnpay-return",
+                                "/api/public/payments/vnpay-ipn",
                                 "/uploads/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",
                                 "/v3/api-docs/**"
                         ).permitAll()
-                        .requestMatchers("/api/customer/**").authenticated()
+                        .requestMatchers(
+                                "/api/cart/**",
+                                "/api/public/checkout/**",
+                                "/api/public/orders/checkout",
+                                "/api/public/payments/vnpay-url/**",
+                                "/api/public/payments/simulate-callback",
+                                "/api/customer/**"
+                        ).authenticated()
                         .requestMatchers("/api/admin/pos/**")
                             .hasAnyRole("ADMIN", "QUAN_LY", "BAN_HANG")
                         .requestMatchers("/api/admin/orders/**")

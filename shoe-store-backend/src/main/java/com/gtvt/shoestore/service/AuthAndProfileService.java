@@ -34,6 +34,19 @@ public class AuthAndProfileService {
     private final KhachHangRepository khachHangRepo;
     private final NhanVienRepository nhanVienRepo;
     private final DiaChiKhRepository diaChiRepo;
+    private final OtpService otpService;
+
+    public OtpService.OtpSendResult sendRegisterOtp(SendRegisterOtpRequest req) {
+        String phone = otpService.normalizeAndValidateVnPhone(req.sdt());
+        if (taiKhoanRepo.existsBySdt(phone)) {
+            throw new AppException("Số điện thoại này đã được đăng ký tài khoản", HttpStatus.CONFLICT);
+        }
+        if (req.email() != null && !req.email().isBlank()
+                && taiKhoanRepo.existsByEmailIgnoreCase(req.email().trim().toLowerCase())) {
+            throw new AppException("Địa chỉ Email này đã được đăng ký", HttpStatus.CONFLICT);
+        }
+        return otpService.sendRegistrationOtp(phone);
+    }
 
     @Transactional
     public AuthResponse login(LoginRequest req) {
@@ -54,7 +67,7 @@ public class AuthAndProfileService {
     @Transactional
     public AuthResponse register(RegisterRequest req) {
         String email = req.email().trim().toLowerCase();
-        String sdt = req.sdt().trim();
+        String sdt = otpService.normalizeAndValidateVnPhone(req.sdt());
 
         if (taiKhoanRepo.existsByEmailIgnoreCase(email)) {
             throw new AppException("Địa chỉ Email này đã được đăng ký", HttpStatus.CONFLICT);
@@ -62,6 +75,9 @@ public class AuthAndProfileService {
         if (taiKhoanRepo.existsBySdt(sdt)) {
             throw new AppException("Số điện thoại này đã được đăng ký tài khoản", HttpStatus.CONFLICT);
         }
+
+        // Bắt buộc xác thực mã OTP 6 số gửi tới SĐT di động thật
+        otpService.verifyAndConsumeOtp(sdt, req.otpCode());
 
         VaiTro roleKh = vaiTroRepo.findByMaCodeVt("KHACH_HANG")
                 .orElseThrow(() -> AppException.notFound("Chưa khởi tạo vai trò KHACH_HANG trong CSDL"));
@@ -133,7 +149,8 @@ public class AuthAndProfileService {
                 nv != null ? nv.getMaNv() : null,
                 kh != null ? kh.getHangThanhVien() : null,
                 kh != null ? kh.getDiemTichLuy() : null,
-                nv != null ? nv.getChucVu() : null
+                nv != null ? nv.getChucVu() : null,
+                tk.getNgayTao()
         );
     }
 

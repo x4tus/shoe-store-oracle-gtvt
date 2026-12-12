@@ -135,13 +135,47 @@ public class WarehouseStaffAndReportService {
     }
 
     @Transactional
-    public ImportReceiptDetailResponse updateImportReceiptStatus(Long maPn, String newStatus) {
+    public ImportReceiptDetailResponse updateImportReceiptStatus(UserPrincipal staff, Long maPn, String newStatus) {
         PhieuNhap pn = phieuNhapRepo.findById(maPn)
                 .orElseThrow(() -> AppException.notFound("Không tìm thấy phiếu nhập #" + maPn));
-        pn.setTrangThai(newStatus.trim().toUpperCase());
+        String target = newStatus.trim().toUpperCase();
+        if (!"NHAP_TAM".equals(pn.getTrangThai())) {
+            throw new AppException("Chỉ được xác nhận hoặc hủy phiếu nhập đang ở trạng thái Nháp (NHAP_TAM)");
+        }
+        if (!"DA_NHAP".equals(target) && !"DA_HUY".equals(target)) {
+            throw new AppException("Trạng thái phiếu nhập đích không hợp lệ (chỉ chấp nhận DA_NHAP hoặc DA_HUY)");
+        }
+        String actorName = resolveActorLabel(staff);
+        String actionLabel = "DA_NHAP".equals(target) ? "Xác nhận nhập kho" : "Hủy phiếu nháp";
+        String stamp = "[" + actionLabel + " bởi " + actorName + " lúc "
+                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy")) + "]";
+        String oldNote = pn.getGhiChu() != null ? pn.getGhiChu().trim() : "";
+        String combined = oldNote.isEmpty() ? stamp : (oldNote + " | " + stamp);
+        if (combined.length() > 300) {
+            combined = combined.substring(combined.length() - 300);
+        }
+        pn.setGhiChu(combined);
+        pn.setTrangThai(target);
         phieuNhapRepo.saveAndFlush(pn);
         entityManager.clear();
         return getImportReceiptById(maPn);
+    }
+
+    private String resolveActorLabel(UserPrincipal staff) {
+        if (staff == null) return "Hệ thống";
+        NhanVien nv = staff.getMaNv() != null ? nhanVienRepo.findById(staff.getMaNv()).orElse(null) : null;
+        if (nv != null) {
+            String title = switch (nv.getChucVu() != null ? nv.getChucVu() : "") {
+                case "QUAN_LY" -> "Quản lý";
+                case "TRUONG_CA" -> "Trưởng ca";
+                case "THU_KHO" -> "Thủ kho";
+                case "THU_NGAN" -> "Thu ngân";
+                case "BAN_HANG" -> "NV Bán hàng";
+                default -> staff.getRoleCode();
+            };
+            return title + " - " + nv.getHoTen();
+        }
+        return "ADMIN".equals(staff.getRoleCode()) ? "Admin hệ thống" : staff.getEmail();
     }
 
     @Transactional(readOnly = true)

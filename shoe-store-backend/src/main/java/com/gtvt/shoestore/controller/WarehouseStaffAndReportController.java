@@ -64,11 +64,13 @@ public class WarehouseStaffAndReportController {
     }
 
     @PutMapping("/api/admin/warehouse/imports/{maPn}/status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY', 'THU_KHO')")
     public ApiResponse<ImportReceiptDetailResponse> updateImportStatus(
+            @AuthenticationPrincipal UserPrincipal staff,
             @PathVariable Long maPn,
             @RequestParam String trangThai
     ) {
-        return ApiResponse.ok("Cập nhật trạng thái phiếu nhập thành công", adminService.updateImportReceiptStatus(maPn, trangThai));
+        return ApiResponse.ok("Cập nhật trạng thái phiếu nhập thành công", adminService.updateImportReceiptStatus(staff, maPn, trangThai));
     }
 
     @GetMapping("/api/admin/warehouse/inventory")

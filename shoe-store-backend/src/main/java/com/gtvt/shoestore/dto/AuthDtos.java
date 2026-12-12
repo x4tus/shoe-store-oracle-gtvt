@@ -16,15 +16,26 @@ public class AuthDtos {
             String password
     ) {}
 
+    public record SendRegisterOtpRequest(
+            @NotBlank(message = "Vui lòng nhập số điện thoại di động")
+            String sdt,
+            @Email(message = "Định dạng Email không hợp lệ")
+            String email
+    ) {}
+
     public record RegisterRequest(
             @NotBlank(message = "Họ tên không được để trống")
+            @Size(min = 2, max = 100, message = "Họ tên phải từ 2 đến 100 ký tự")
             String hoTen,
             @NotBlank(message = "Email không được để trống")
             @Email(message = "Định dạng Email không hợp lệ")
             String email,
             @NotBlank(message = "Số điện thoại không được để trống")
-            @Pattern(regexp = "^0[0-9]{9,10}$", message = "Số điện thoại phải bắt đầu bằng 0 và gồm 10-11 chữ số")
+            @Pattern(regexp = "^(03[2-9]|05[25689]|07[06-9]|08[1-9]|09[0-9])[0-9]{7}$", message = "Số điện thoại phải là đầu số di động thật tại Việt Nam (10 chữ số)")
             String sdt,
+            @NotBlank(message = "Vui lòng nhập mã xác thực OTP gồm 6 chữ số")
+            @Pattern(regexp = "^[0-9]{6}$", message = "Mã OTP phải gồm đúng 6 chữ số")
+            String otpCode,
             @NotBlank(message = "Mật khẩu không được để trống")
             @Size(min = 6, message = "Mật khẩu tối thiểu 6 ký tự")
             String password,
@@ -48,7 +59,8 @@ public class AuthDtos {
             Long maNv,
             String hangThanhVien,
             Integer diemTichLuy,
-            String chucVu
+            String chucVu,
+            java.time.LocalDateTime ngayTao
     ) {}
 
     public record UpdateProfileRequest(

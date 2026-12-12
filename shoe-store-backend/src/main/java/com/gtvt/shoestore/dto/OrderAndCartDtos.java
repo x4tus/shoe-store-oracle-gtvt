@@ -179,11 +179,49 @@ public class OrderAndCartDtos {
             boolean daDanhGia
     ) {}
 
+    public record OrderTimelineEntryDto(
+            Long maLsdh,
+            Long maDh,
+            String trangThaiCu,
+            String trangThaiMoi,
+            Long maTkThaoTac,
+            String tenNguoiThaoTac,
+            String chucVuNguoiThaoTac,
+            String ghiChu,
+            java.time.LocalDateTime thoiGian
+    ) {}
+
+    public record AvailableVoucherDto(
+            Long maKm,
+            String maCode,
+            String tenKm,
+            String moTa,
+            String loaiGiam,
+            BigDecimal giaTriGiam,
+            BigDecimal giamToiDa,
+            BigDecimal donToiThieu,
+            Integer gioiHanMoiKhach,
+            LocalDate ngayBatDau,
+            LocalDate ngayKetThuc,
+            java.time.LocalDateTime hetHanLuc,
+            Integer soLuongToiDa,
+            Integer soLuongDaDung,
+            Integer soLuongConLai,
+            Integer trangThai,
+            boolean chiDanhChoKhachMoi,
+            Integer soNgayTaiKhoanToiDa,
+            int daDungCuaToi,
+            int conLuotCuaToi,
+            boolean duDieuKien,
+            String lyDoKhongDuDieuKien
+    ) {}
+
     public record OrderDetailResponse(
             DonHang order,
             VDonHangTongHop summary,
             List<OrderItemDetailDto> items,
             List<LichSuDonHang> timeline,
+            List<OrderTimelineEntryDto> timelineEntries,
             List<ThanhToan> payments,
             String vietQrUrl,
             String vnpayPaymentUrl

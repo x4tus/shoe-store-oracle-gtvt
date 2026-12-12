@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import axiosClient from '../api/axiosClient';
+import axiosClient, { TOKEN_KEY } from '../api/axiosClient';
 
 const SELECTED_ITEMS_KEY = 'shoe_cart_selected_ids';
 
@@ -32,6 +32,7 @@ export const useCartStore = create((set, get) => ({
   tongTamTinh: 0,
   coSanPhamKhongHopLe: false,
   loading: false,
+  loaded: false,
 
   setSelectedIds: (ids) => {
     const unique = Array.from(new Set(ids.map(Number)));
@@ -60,6 +61,11 @@ export const useCartStore = create((set, get) => ({
   },
 
   fetchCart: async () => {
+    if (!localStorage.getItem(TOKEN_KEY)) {
+      saveSelectedIds([]);
+      set({ items: [], selectedIds: [], tongSoLuong: 0, tongTamTinh: 0, coSanPhamKhongHopLe: false, loading: false, loaded: true });
+      return;
+    }
     set({ loading: true });
     try {
       const res = await axiosClient.get('/cart');
@@ -73,9 +79,10 @@ export const useCartStore = create((set, get) => ({
         tongTamTinh: d.tongTamTinh || 0,
         coSanPhamKhongHopLe: !!d.coSanPhamKhongHopLe,
         loading: false,
+        loaded: true,
       });
     } catch {
-      set({ loading: false });
+      set({ loading: false, loaded: true });
     }
   },
 
@@ -192,6 +199,6 @@ export const useCartStore = create((set, get) => ({
 
   resetLocalCart: () => {
     saveSelectedIds([]);
-    set({ items: [], selectedIds: [], tongSoLuong: 0, tongTamTinh: 0, coSanPhamKhongHopLe: false });
+    set({ items: [], selectedIds: [], tongSoLuong: 0, tongTamTinh: 0, coSanPhamKhongHopLe: false, loaded: true });
   },
 }));

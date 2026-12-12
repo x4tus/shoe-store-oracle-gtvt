@@ -517,8 +517,14 @@ export function VoucherManagePage() {
                   ]}
                 />
               </Form.Item>
-              <Form.Item name="tenKm" label="Tên chương trình" rules={[{ required: true, message: 'Nhập tên chương trình' }]} className="mb-0! sm:col-span-2">
-                <Input placeholder="VD: Giảm 10% chào năm học mới" />
+              <Form.Item
+                name="tenKm"
+                label="Tên chương trình"
+                extra="Mẹo: Gắn thẻ [NEW_7D] trong tên (hoặc đặt mã CHAOBANMOI / NEW...) để hệ thống tự động chỉ cho phép tài khoản mới tạo ≤ 7 ngày sử dụng."
+                rules={[{ required: true, message: 'Nhập tên chương trình' }]}
+                className="mb-0! sm:col-span-2"
+              >
+                <Input placeholder="VD: Giảm 100K chào bạn mới [NEW_7D]" />
               </Form.Item>
             </div>
           </div>
@@ -1443,14 +1449,13 @@ export function ReviewManagePage() {
     const total = reviews.length;
     const unreplied = reviews.filter((r) => !r.phanHoiShop || !r.phanHoiShop.trim()).length;
     const replied = total - unreplied;
-    const hidden = reviews.filter((r) => r.trangThai !== 1).length;
     const avg = total > 0 ? (reviews.reduce((s, r) => s + Number(r.soSao || 0), 0) / total).toFixed(1) : '0.0';
     const byStar = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
     reviews.forEach((r) => {
       const s = Number(r.soSao);
       if (byStar[s] !== undefined) byStar[s] += 1;
     });
-    return { total, unreplied, replied, hidden, avg, byStar };
+    return { total, unreplied, replied, avg, byStar };
   }, [reviews]);
 
   const filteredReviews = useMemo(() => {
@@ -1459,7 +1464,6 @@ export function ReviewManagePage() {
       const hasReply = Boolean(r.phanHoiShop && r.phanHoiShop.trim());
       if (replyTab === 'UNREPLIED' && hasReply) return false;
       if (replyTab === 'REPLIED' && !hasReply) return false;
-      if (replyTab === 'HIDDEN' && r.trangThai === 1) return false;
       if (starFilter > 0 && Number(r.soSao) !== starFilter) return false;
       if (kw) {
         const mSp = (r.tenSp || '').toLowerCase().includes(kw);
@@ -1477,25 +1481,11 @@ export function ReviewManagePage() {
     return filteredReviews.slice(start, start + pageSize);
   }, [filteredReviews, page]);
 
-  const handleQuickToggleVisibility = async (r) => {
-    const nextStatus = r.trangThai === 1 ? 0 : 1;
-    try {
-      await axiosClient.put(`/admin/reviews/${r.maDg}`, {
-        phanHoiShop: r.phanHoiShop || '',
-        trangThai: nextStatus,
-      });
-      message.success(nextStatus === 1 ? 'Đã hiển thị lại đánh giá' : 'Đã ẩn đánh giá khỏi trang sản phẩm');
-      load();
-    } catch (err) {
-      message.error(err.message);
-    }
-  };
-
   return (
     <div className="space-y-3">
       <PageHeader
         title="Quản lý Đánh giá"
-        subtitle="Theo dõi điểm đánh giá sản phẩm, phản hồi khách hàng nhanh chóng & kiểm duyệt hiển thị"
+        subtitle="Theo dõi điểm đánh giá xác thực và phản hồi khách hàng — Đánh giá luôn hiển thị công khai, không được phép ẩn"
         extra={
           <Space wrap size={8}>
             {stats.unreplied > 0 && (
@@ -1541,7 +1531,6 @@ export function ReviewManagePage() {
               ),
             },
             { key: 'REPLIED', label: `Đã phản hồi (${stats.replied})` },
-            { key: 'HIDDEN', label: `Đã ẩn (${stats.hidden})` },
           ]}
         />
       </PageHeader>
@@ -1679,7 +1668,7 @@ export function ReviewManagePage() {
                       </div>
                     </div>
 
-                    {/* Right: Status & Actions */}
+                    {/* Right: Status & Actions (Không cho ẩn đánh giá của khách hàng) */}
                     <div className="flex shrink-0 flex-row items-center justify-between gap-2 md:flex-col md:items-end md:justify-start">
                       <Space size={4}>
                         {!hasReply && (
@@ -1687,30 +1676,21 @@ export function ReviewManagePage() {
                             Chưa trả lời
                           </Tag>
                         )}
-                        <Tag color={r.trangThai === 1 ? 'success' : 'error'} className="m-0!">
-                          {r.trangThai === 1 ? 'Đang hiển thị' : 'Đã ẩn'}
+                        <Tag color="success" className="m-0!">
+                          Hiển thị công khai
                         </Tag>
                       </Space>
-                      <Space size={6}>
-                        <Button
-                          size="small"
-                          type={hasReply ? 'default' : 'primary'}
-                          icon={<CommentOutlined />}
-                          onClick={() => {
-                            form.setFieldsValue({ phanHoiShop: r.phanHoiShop || '', trangThai: r.trangThai });
-                            setReplyModal({ open: true, item: r });
-                          }}
-                        >
-                          {hasReply ? 'Sửa phản hồi' : 'Phản hồi'}
-                        </Button>
-                        <Tooltip title={r.trangThai === 1 ? 'Ẩn đánh giá' : 'Hiển thị lại'}>
-                          <Button
-                            size="small"
-                            icon={r.trangThai === 1 ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-                            onClick={() => handleQuickToggleVisibility(r)}
-                          />
-                        </Tooltip>
-                      </Space>
+                      <Button
+                        size="small"
+                        type={hasReply ? 'default' : 'primary'}
+                        icon={<CommentOutlined />}
+                        onClick={() => {
+                          form.setFieldsValue({ phanHoiShop: r.phanHoiShop || '' });
+                          setReplyModal({ open: true, item: r });
+                        }}
+                      >
+                        {hasReply ? 'Sửa phản hồi' : 'Phản hồi'}
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -1761,8 +1741,11 @@ export function ReviewManagePage() {
           layout="vertical"
           onFinish={async (vals) => {
             try {
-              await axiosClient.put(`/admin/reviews/${replyModal.item.maDg}`, vals);
-              message.success('Đã lưu phản hồi đánh giá');
+              await axiosClient.put(`/admin/reviews/${replyModal.item.maDg}`, {
+                phanHoiShop: vals.phanHoiShop || '',
+                trangThai: 1,
+              });
+              message.success('Đã lưu phản hồi đánh giá công khai');
               setReplyModal({ open: false, item: null });
               load();
             } catch (err) {
@@ -1770,16 +1753,13 @@ export function ReviewManagePage() {
             }
           }}
         >
-          <Form.Item name="phanHoiShop" label="Nội dung phản hồi của cửa hàng">
-            <Input.TextArea rows={4} placeholder="Cảm ơn quý khách đã tin tưởng ủng hộ Shoe Store..." />
-          </Form.Item>
-          <Form.Item name="trangThai" label="Trạng thái hiển thị" className="mb-0!">
-            <Select
-              options={[
-                { value: 1, label: 'Hiển thị công khai' },
-                { value: 0, label: 'Ẩn đánh giá' },
-              ]}
-            />
+          <Form.Item
+            name="phanHoiShop"
+            label="Nội dung phản hồi của cửa hàng"
+            extra="Đánh giá của khách hàng luôn hiển thị công khai và không thể ẩn để đảm bảo minh bạch."
+            className="mb-0!"
+          >
+            <Input.TextArea rows={4} placeholder="Cảm ơn quý khách đã tin tưởng ủng hộ ShoeStore..." />
           </Form.Item>
         </Form>
       </Modal>

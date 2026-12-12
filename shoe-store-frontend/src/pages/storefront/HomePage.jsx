@@ -3,14 +3,15 @@ import { Link, useNavigate } from 'react-router-dom';
 import { App, Skeleton } from 'antd';
 import {
   CheckCircleOutlined,
+  ClockCircleOutlined,
   CompassOutlined,
   CrownFilled,
   FireFilled,
   GiftOutlined,
   LeftOutlined,
+  LockOutlined,
   RightOutlined,
   SafetyCertificateOutlined,
-  ShopOutlined,
   TagOutlined,
   ThunderboltFilled,
   TruckOutlined,
@@ -20,7 +21,7 @@ import ProductCard from '../../components/ProductCard';
 import VoucherPickerModal from '../../components/VoucherPickerModal';
 import { useVoucherStore } from '../../store/useVoucherStore';
 import { useCartStore } from '../../store/useCartStore';
-import { FALLBACK_SHOE_IMG, formatVnd } from '../../utils/format';
+import { FALLBACK_SHOE_IMG, formatVnd, formatVoucherCountdown } from '../../utils/format';
 
 const HERO_SLIDES = [
   {
@@ -67,6 +68,7 @@ const QUICK_LINKS = [
 ];
 
 function useFlashCountdown() {
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [secLeft, setSecLeft] = useState(() => {
     const now = new Date();
     const end = new Date(now);
@@ -76,13 +78,14 @@ function useFlashCountdown() {
   useEffect(() => {
     const t = setInterval(() => {
       setSecLeft((s) => (s > 0 ? s - 1 : 7200));
+      setNowMs(Date.now());
     }, 1000);
     return () => clearInterval(t);
   }, []);
   const hh = String(Math.floor(secLeft / 3600)).padStart(2, '0');
   const mm = String(Math.floor((secLeft % 3600) / 60)).padStart(2, '0');
   const ss = String(secLeft % 60).padStart(2, '0');
-  return { hh, mm, ss };
+  return { hh, mm, ss, nowMs };
 }
 
 export default function HomePage() {
@@ -373,20 +376,28 @@ export default function HomePage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {availableVouchers.map((v) => {
                 const normCode = String(v.maCode || '').toUpperCase();
-                const remaining = Math.max(0, Number(v.soLuongToiDa || 0) - Number(v.soLuongDaDung || 0));
+                const remaining =
+                  v.soLuongConLai !== undefined && v.soLuongConLai !== null
+                    ? Math.max(0, Number(v.soLuongConLai))
+                    : Math.max(0, Number(v.soLuongToiDa || 0) - Number(v.soLuongDaDung || 0));
                 const usedPct =
                   Number(v.soLuongToiDa || 0) > 0
                     ? Math.min(100, Math.round((Number(v.soLuongDaDung || 0) / Number(v.soLuongToiDa)) * 100))
                     : 0;
                 const isClaimed = claimedCodes.includes(normCode);
+                const vCountdown = formatVoucherCountdown(v.hetHanLuc, v.ngayKetThuc, countdown.nowMs);
+                const isEligible = v.duDieuKien !== false && !vCountdown.expired && remaining > 0;
                 const badgeText =
                   v.loaiGiam === 'PHAN_TRAM'
                     ? `-${v.giaTriGiam}%`
                     : `-${Math.round(Number(v.giaTriGiam || 0) / 1000)}K`;
 
                 return (
-                  <div key={v.maKm} className="shp-voucher border border-black/[0.08]">
-                    <div className="shp-voucher-left">
+                  <div
+                    key={v.maKm}
+                    className={`shp-voucher border border-black/[0.08] ${!isEligible ? 'opacity-65 bg-[#fafafa]' : ''}`}
+                  >
+                    <div className={`shp-voucher-left ${!isEligible ? 'grayscale opacity-75' : ''}`}>
                       <span className="text-[10px] uppercase tracking-wider text-white/90">ShoeStore</span>
                       <span className="text-lg font-bold leading-tight mt-0.5">{badgeText}</span>
                       <span className="text-[10px] bg-white/20 px-1.5 py-[1px] rounded-[2px] mt-1 font-mono">
@@ -399,7 +410,17 @@ export default function HomePage() {
                           {v.tenKm}
                         </div>
                         <div className="text-[11px] text-shp-muted mt-0.5">
-                          Đơn tối thiểu {formatVnd(v.donToiThieu)}
+                          Đơn từ {formatVnd(v.donToiThieu)} · {v.gioiHanMoiKhach || 1} lượt/khách
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          {v.chiDanhChoKhachMoi && (
+                            <span className="text-[10px] bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-[1px] rounded-[2px]">
+                              Khách mới (≤{v.soNgayTaiKhoanToiDa || 7} ngày)
+                            </span>
+                          )}
+                          <span className={`text-[10px] inline-flex items-center gap-0.5 ${vCountdown.urgent ? 'text-shp font-medium' : 'text-black/50'}`}>
+                            <ClockCircleOutlined /> {vCountdown.text}
+                          </span>
                         </div>
                       </div>
                       <div className="space-y-1.5">
@@ -410,17 +431,26 @@ export default function HomePage() {
                         <div className="h-1 bg-black/10 rounded-full overflow-hidden">
                           <div className="h-full bg-shp" style={{ width: `${Math.max(8, usedPct)}%` }} />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleVoucherAction(v.maCode)}
-                          className={`w-full py-1 text-xs font-medium rounded-[2px] cursor-pointer transition-colors ${
-                            isClaimed
-                              ? 'bg-white hover:bg-shp-light text-shp border border-shp'
-                              : 'bg-shp hover:bg-shp-dark text-white border border-shp'
-                          }`}
-                        >
-                          {isClaimed ? 'Dùng ngay' : 'Lưu vào ví'}
-                        </button>
+                        {!isEligible ? (
+                          <div
+                            title={v.lyDoKhongDuDieuKien || 'Không đủ điều kiện'}
+                            className="w-full py-1 px-1.5 text-[11px] text-center bg-black/5 text-black/50 rounded-[2px] flex items-center justify-center gap-1 line-clamp-1"
+                          >
+                            <LockOutlined /> {v.chiDanhChoKhachMoi ? 'Chỉ cho TK mới' : 'Không đủ ĐK'}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleVoucherAction(v.maCode)}
+                            className={`w-full py-1 text-xs font-medium rounded-[2px] cursor-pointer transition-colors ${
+                              isClaimed
+                                ? 'bg-white hover:bg-shp-light text-shp border border-shp'
+                                : 'bg-shp hover:bg-shp-dark text-white border border-shp'
+                            }`}
+                          >
+                            {isClaimed ? 'Dùng ngay' : 'Lưu vào ví'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -511,7 +541,7 @@ export default function HomePage() {
             <div className="px-5 py-3.5 border-b border-black/[0.05] flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-4">
                 <span className="text-base font-bold text-[#d0011b] flex items-center gap-1.5">
-                  <ShopOutlined /> SHOESTORE MALL
+                  <SafetyCertificateOutlined /> THƯƠNG HIỆU CHÍNH HÃNG TẠI SHOESTORE
                 </span>
                 <span className="hidden md:inline-flex items-center gap-1 text-xs text-shp-text">
                   <CheckCircleOutlined className="text-[#d0011b]" /> Đổi ý miễn phí 15 ngày
@@ -537,7 +567,7 @@ export default function HomePage() {
                 >
                   <span className="text-sm font-bold text-shp-text group-hover:text-shp">{b.tenTh}</span>
                   <span className="text-[11px] text-shp-muted">{b.quocGia || 'Chính hãng'}</span>
-                  <span className="text-[10px] text-[#d0011b] mt-0.5">Mall chính hãng</span>
+                  <span className="text-[10px] text-[#d0011b] mt-0.5">Phân phối chính hãng</span>
                 </button>
               ))}
             </div>

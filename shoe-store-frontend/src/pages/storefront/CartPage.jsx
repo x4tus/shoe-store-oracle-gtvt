@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Alert, App, Button, Checkbox, Popconfirm, Popover, Spin } from 'antd';
 import {
   CarOutlined,
@@ -14,6 +14,7 @@ import {
 } from '@ant-design/icons';
 import axiosClient from '../../api/axiosClient';
 import VoucherPickerModal from '../../components/VoucherPickerModal';
+import { useAuthStore } from '../../store/useAuthStore';
 import { useCartStore } from '../../store/useCartStore';
 import { useVoucherStore } from '../../store/useVoucherStore';
 import { FALLBACK_SHOE_IMG, formatVnd } from '../../utils/format';
@@ -320,11 +321,13 @@ function VariantSwitcherPopover({
 export default function CartPage() {
   const { message } = App.useApp();
   const navigate = useNavigate();
+  const { user } = useAuthStore();
 
   const {
     items,
     selectedIds,
     loading,
+    loaded,
     coSanPhamKhongHopLe,
     fetchCart,
     toggleSelectItem,
@@ -350,9 +353,11 @@ export default function CartPage() {
   const [loadingSlug, setLoadingSlug] = useState(null);
 
   useEffect(() => {
-    fetchCart();
+    if (user?.maKh) {
+      fetchCart();
+    }
     fetchAvailableVouchers();
-  }, []);
+  }, [user?.maKh]);
 
   const ensureProductDetail = async (slug) => {
     if (!slug || productCache[slug]) return;
@@ -494,6 +499,18 @@ export default function CartPage() {
   const isFreeShip = selectedSubtotal >= FREESHIP_THRESHOLD;
   const remainingForFreeShip = Math.max(0, FREESHIP_THRESHOLD - selectedSubtotal);
 
+  if (!user) {
+    return <Navigate to="/dang-nhap" replace state={{ from: '/gio-hang' }} />;
+  }
+
+  if (loading && !loaded) {
+    return (
+      <div className="shp-container py-20 text-center">
+        <Spin size="large" tip="Đang tải giỏ hàng..." />
+      </div>
+    );
+  }
+
   return (
     <div className="shp-container py-5">
       {!loading && items.length === 0 ? (
@@ -583,19 +600,18 @@ export default function CartPage() {
                       disabled={brandValidItems.length === 0}
                       onChange={(e) => toggleBrandGroup(group.items, e.target.checked)}
                     />
-                    <span className="bg-[#d0011b] text-white text-[11px] px-1.5 py-0.5 rounded-[2px] font-medium leading-none">
-                      Mall
+                    <span className="bg-shp/10 text-shp text-[11px] px-2 py-0.5 rounded-[2px] font-medium leading-none">
+                      Thương hiệu
                     </span>
-                    <ShopOutlined className="text-shp-muted" />
                     {group.thuongHieuSlug ? (
                       <Link
                         to={`/san-pham?thuongHieuSlug=${group.thuongHieuSlug}`}
                         className="font-medium text-shp-text hover:text-shp"
                       >
-                        {group.brandName} Official Store
+                        {group.brandName}
                       </Link>
                     ) : (
-                      <span className="font-medium text-shp-text">{group.brandName} Official Store</span>
+                      <span className="font-medium text-shp-text">{group.brandName}</span>
                     )}
                   </div>
                   <span className="text-xs text-shp-muted">
@@ -735,8 +751,7 @@ export default function CartPage() {
                   <div className="flex items-center gap-2 text-shp-text">
                     <CarOutlined className="text-shp-green text-sm shrink-0" />
                     <span>
-                      Giảm 30.000 ₫ phí vận chuyển đơn tối thiểu {formatVnd(FREESHIP_THRESHOLD)} tại{' '}
-                      <strong>{group.brandName} Official Store</strong>
+                      Miễn phí vận chuyển cho đơn từ {formatVnd(FREESHIP_THRESHOLD)} tại <strong>ShoeStore</strong>
                     </span>
                   </div>
                   {group.thuongHieuSlug && (

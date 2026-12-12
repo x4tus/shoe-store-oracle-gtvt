@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { App, Button, Descriptions, Result, Skeleton, Tag } from 'antd';
 import {
   CheckCircleFilled,
@@ -27,8 +27,10 @@ export default function VnpayReturnPage() {
   const [result, setResult] = useState(null);
   const [retrying, setRetrying] = useState(false);
 
+  const hasVnpParams = Boolean(location.search && (location.search.includes('vnp_TxnRef') || location.search.includes('vnp_ResponseCode')));
+
   useEffect(() => {
-    if (!location.search) {
+    if (!hasVnpParams) {
       setLoading(false);
       return;
     }
@@ -47,7 +49,11 @@ export default function VnpayReturnPage() {
         });
       })
       .finally(() => setLoading(false));
-  }, [location.search]);
+  }, [location.search, hasVnpParams]);
+
+  if (!hasVnpParams) {
+    return <Navigate to="/tai-khoan?tab=orders" replace />;
+  }
 
   const handleRetryVnpay = async () => {
     if (!result?.maDh) return;

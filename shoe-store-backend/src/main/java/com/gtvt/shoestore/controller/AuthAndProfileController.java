@@ -24,6 +24,14 @@ public class AuthAndProfileController {
         return ApiResponse.ok("Đăng nhập thành công", authService.login(req));
     }
 
+    @PostMapping("/api/auth/register/send-otp")
+    public ApiResponse<com.gtvt.shoestore.service.OtpService.OtpSendResult> sendRegisterOtp(
+            @Valid @RequestBody SendRegisterOtpRequest req
+    ) {
+        var res = authService.sendRegisterOtp(req);
+        return ApiResponse.ok(res.message(), res);
+    }
+
     @PostMapping("/api/auth/register")
     public ApiResponse<AuthResponse> register(@Valid @RequestBody RegisterRequest req) {
         return ApiResponse.ok("Đăng ký tài khoản thành công", authService.register(req));

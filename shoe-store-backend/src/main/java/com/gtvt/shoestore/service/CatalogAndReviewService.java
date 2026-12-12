@@ -547,12 +547,16 @@ public class CatalogAndReviewService {
     public DanhGiaSp replyOrToggleReview(Long maDg, AdminReplyReviewRequest req) {
         DanhGiaSp dg = danhGiaRepo.findById(maDg)
                 .orElseThrow(() -> AppException.notFound("Không tìm thấy đánh giá #" + maDg));
+        if (req.trangThai() != null && req.trangThai() == 0) {
+            throw new AppException(
+                    "Đánh giá của khách hàng được bảo toàn công khai minh bạch, không cho phép ẩn đánh giá!",
+                    org.springframework.http.HttpStatus.BAD_REQUEST
+            );
+        }
         if (req.phanHoiShop() != null) {
             dg.setPhanHoiShop(req.phanHoiShop().trim());
         }
-        if (req.trangThai() != null) {
-            dg.setTrangThai(req.trangThai());
-        }
+        dg.setTrangThai(1);
         return danhGiaRepo.save(dg);
     }
 }

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   App,
   Button,
   Descriptions,
@@ -10,6 +11,7 @@ import {
   Popconfirm,
   Select,
   Space,
+  Steps,
   Table,
   Tabs,
   Tag,
@@ -24,9 +26,13 @@ import {
   PrinterOutlined,
   ReloadOutlined,
   RollbackOutlined,
+  SafetyCertificateOutlined,
+  TruckOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
+import { useAuthStore } from '../../store/useAuthStore';
 import {
   formatDateTime,
   formatVnd,
@@ -73,6 +79,11 @@ const normalizeOrderForPrint = (d) => {
 export default function OrderManagePage() {
   const { message } = App.useApp();
   const location = useLocation();
+  const { user } = useAuthStore();
+  const userRole = user?.role || '';
+  const isManagerOrAdmin = ['ADMIN', 'QUAN_LY'].includes(userRole);
+  const canConfirmOrder = ['ADMIN', 'QUAN_LY', 'BAN_HANG'].includes(userRole);
+  const canWarehouseHandover = ['ADMIN', 'THU_KHO'].includes(userRole);
   const [statusFilter, setStatusFilter] = useState(location.state?.statusFilter || '');
   const [payFilter, setPayFilter] = useState(location.state?.payFilter || '');
   const [channelFilter, setChannelFilter] = useState('');
@@ -303,8 +314,8 @@ export default function OrderManagePage() {
         maGiaoDich: `${loaiGd === 'HOAN_TIEN' ? 'RF' : 'PAY'}-${Date.now()}`,
         ghiChu:
           loaiGd === 'HOAN_TIEN'
-            ? 'Admin xác nhận hoàn tiền cho khách'
-            : 'Admin xác nhận đã thu tiền đơn hàng',
+            ? 'Xác nhận hoàn tiền cho khách hàng'
+            : 'Xác nhận đã thu tiền đơn hàng',
       });
       setDetail(res.data);
       refreshAll(pageData.page);
@@ -365,6 +376,22 @@ export default function OrderManagePage() {
           className="[&_.ant-tabs-nav]:mb-0!"
         />
       </PageHeader>
+
+      {/* Banner quy trình xác nhận tuần tự giữa Thu ngân / Quản lý / Thủ kho */}
+      <Alert
+        type="info"
+        showIcon
+        icon={<SafetyCertificateOutlined />}
+        message="Quy trình xác nhận tuần tự bắt buộc & Lưu dấu vết người thao tác"
+        description={
+          <div className="text-xs leading-relaxed text-[#444]">
+            <strong>Bước 1:</strong> Khách đặt đơn (<code>CHO_XAC_NHAN</code>) →{' '}
+            <strong>Bước 2 (Thu ngân / Quản lý):</strong> Xác nhận thanh toán (với đơn trả trước) &amp; duyệt đơn sang Kho (<code>DA_XAC_NHAN</code>) →{' '}
+            <strong>Bước 3 (Thủ kho):</strong> Soạn hàng, đóng gói &amp; bàn giao ĐVVC tại mục <em>Kho hàng</em> (<code>DANG_GIAO</code>) →{' '}
+            <strong>Bước 4 (Thu ngân / Quản lý):</strong> Thu hộ COD (nếu có) &amp; chốt Hoàn thành (<code>HOAN_THANH</code>). Mọi thao tác đều ghi nhận Họ tên + Chức vụ người xác nhận.
+          </div>
+        }
+      />
 
       {/* Filter Bar Card */}
       <div className="shp-card border border-shp-border px-4 py-3">
@@ -581,24 +608,35 @@ export default function OrderManagePage() {
               align: 'right',
               render: (_, r) => {
                 const isBusy = busyOrderId === r.maDh;
+                const prepaidUnpaid =
+                  ['VNPAY', 'CHUYEN_KHOAN', 'THE'].includes(r.phuongThucTt) &&
+                  r.trangThaiTt !== 'DA_THANH_TOAN';
+                const codUnpaid = r.trangThaiTt !== 'DA_THANH_TOAN';
+
                 if (r.trangThai === 'CHO_XAC_NHAN') {
                   return (
                     <Space size={6}>
-                      <Button
-                        size="small"
-                        type="primary"
-                        icon={<CheckOutlined />}
-                        loading={isBusy}
-                        onClick={() =>
-                          handleQuickStatus(
-                            r.maDh,
-                            'DA_XAC_NHAN',
-                            `Đã xác nhận đơn ${r.maCodeDh}`
-                          )
-                        }
-                      >
-                        Xác nhận
-                      </Button>
+                      {canConfirmOrder && !prepaidUnpaid ? (
+                        <Button
+                          size="small"
+                          type="primary"
+                          icon={<CheckOutlined />}
+                          loading={isBusy}
+                          onClick={() =>
+                            handleQuickStatus(
+                              r.maDh,
+                              'DA_XAC_NHAN',
+                              `Đã duyệt đơn ${r.maCodeDh} chuyển sang Thủ kho`
+                            )
+                          }
+                        >
+                          Duyệt sang Kho
+                        </Button>
+                      ) : canConfirmOrder && prepaidUnpaid ? (
+                        <Button size="small" type="primary" ghost onClick={() => openDetail(r.maDh)}>
+                          Thu tiền &amp; Duyệt
+                        </Button>
+                      ) : null}
                       <Button size="small" onClick={() => openDetail(r.maDh)}>
                         Chi tiết
                       </Button>
@@ -608,14 +646,11 @@ export default function OrderManagePage() {
                 if (r.trangThai === 'DA_XAC_NHAN') {
                   return (
                     <Space size={6}>
-                      <Button
-                        size="small"
-                        icon={<PrinterOutlined />}
-                        loading={isBusy}
-                        onClick={() => handlePrintSingle(r.maDh)}
-                      >
-                        In phiếu
-                      </Button>
+                      <Tooltip title="Bước 3 do Thủ kho thực hiện xuất kho & bàn giao ĐVVC">
+                        <Tag color="blue" className="m-0! text-[11px]!">
+                          Chờ Thủ kho xuất
+                        </Tag>
+                      </Tooltip>
                       <Button size="small" type="primary" ghost onClick={() => openDetail(r.maDh)}>
                         Chi tiết
                       </Button>
@@ -625,28 +660,34 @@ export default function OrderManagePage() {
                 if (r.trangThai === 'DANG_GIAO') {
                   return (
                     <Space size={6}>
-                      <Popconfirm
-                        title={`Xác nhận đơn ${r.maCodeDh} đã giao thành công?`}
-                        description="Hệ thống sẽ tự động tích điểm cho khách hàng thành viên."
-                        okText="Hoàn thành"
-                        cancelText="Hủy"
-                        onConfirm={() =>
-                          handleQuickStatus(
-                            r.maDh,
-                            'HOAN_THANH',
-                            `Đã hoàn thành đơn ${r.maCodeDh}`
-                          )
-                        }
-                      >
-                        <Button
-                          size="small"
-                          type="primary"
-                          className="border-0! bg-shp-green! hover:opacity-90!"
-                          loading={isBusy}
+                      {canConfirmOrder && !codUnpaid ? (
+                        <Popconfirm
+                          title={`Chốt hoàn thành đơn ${r.maCodeDh}?`}
+                          description="Hệ thống sẽ lưu tên bạn xác nhận hoàn thành và tự động tích điểm VIP cho khách."
+                          okText="Hoàn thành"
+                          cancelText="Hủy"
+                          onConfirm={() =>
+                            handleQuickStatus(
+                              r.maDh,
+                              'HOAN_THANH',
+                              `Đã chốt hoàn thành đơn ${r.maCodeDh}`
+                            )
+                          }
                         >
-                          Hoàn thành
+                          <Button
+                            size="small"
+                            type="primary"
+                            className="border-0! bg-shp-green! hover:opacity-90!"
+                            loading={isBusy}
+                          >
+                            Hoàn thành
+                          </Button>
+                        </Popconfirm>
+                      ) : canConfirmOrder ? (
+                        <Button size="small" type="primary" ghost onClick={() => openDetail(r.maDh)}>
+                          Thu COD &amp; Chốt
                         </Button>
-                      </Popconfirm>
+                      ) : null}
                       <Button size="small" onClick={() => openDetail(r.maDh)}>
                         Chi tiết
                       </Button>
@@ -709,96 +750,210 @@ export default function OrderManagePage() {
       >
         {detail && ord && (
           <div className="space-y-5">
-            {/* Light Seller Centre State Machine Action Bar */}
-            <div className="space-y-3 rounded-sm border border-[#ffd6cc] bg-shp-light p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[#555]">
-                  Chuyển trạng thái (State Machine Oracle Trigger)
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <Tag color={PAYMENT_STATUS_META[ord.trangThaiTt]?.color || 'default'} className="m-0!">
-                    {PAYMENT_STATUS_META[ord.trangThaiTt]?.label || ord.trangThaiTt}
-                  </Tag>
-                  <Tag color={ORDER_STATUS_META[ord.trangThai]?.color || 'default'} className="m-0!">
-                    {ORDER_STATUS_META[ord.trangThai]?.label || ord.trangThai}
-                  </Tag>
-                </div>
-              </div>
+            {/* Sequential Approval Stepper & Role-Gated Action Bar */}
+            {(() => {
+              const flowSteps = ['CHO_XAC_NHAN', 'DA_XAC_NHAN', 'DANG_GIAO', 'HOAN_THANH'];
+              const currentStep = flowSteps.indexOf(ord.trangThai);
+              const isPrepaidUnpaid =
+                ['VNPAY', 'CHUYEN_KHOAN', 'THE'].includes(ord.phuongThucTt) &&
+                ord.trangThaiTt !== 'DA_THANH_TOAN';
+              const isUnpaid = ord.trangThaiTt !== 'DA_THANH_TOAN';
 
-              <div className="flex flex-wrap gap-2">
-                {ord.trangThai === 'CHO_XAC_NHAN' && (
-                  <>
-                    <Button
-                      type="primary"
-                      icon={<CheckOutlined />}
-                      onClick={() => triggerStatusTransition('DA_XAC_NHAN')}
-                    >
-                      Xác nhận đơn
-                    </Button>
-                    <Button danger onClick={() => triggerStatusTransition('DA_HUY')}>
-                      Hủy đơn (Hoàn kho)
-                    </Button>
-                  </>
-                )}
-                {ord.trangThai === 'DA_XAC_NHAN' && (
-                  <>
-                    <Button
-                      type="primary"
-                      onClick={() => triggerStatusTransition('DANG_GIAO')}
-                    >
-                      Bàn giao vận chuyển
-                    </Button>
-                    <Button danger onClick={() => triggerStatusTransition('DA_HUY')}>
-                      Hủy đơn
-                    </Button>
-                  </>
-                )}
-                {ord.trangThai === 'DANG_GIAO' && (
-                  <>
-                    <Button
-                      type="primary"
-                      className="border-0! bg-shp-green! hover:opacity-90!"
-                      onClick={() => triggerStatusTransition('HOAN_THANH')}
-                    >
-                      Xác nhận Giao thành công
-                    </Button>
-                    <Button danger onClick={() => triggerStatusTransition('TRA_HANG')}>
-                      Khách trả hàng
-                    </Button>
-                  </>
-                )}
-                {ord.trangThai === 'HOAN_THANH' && (
-                  <Button
-                    danger
-                    icon={<RollbackOutlined />}
-                    onClick={() => triggerStatusTransition('TRA_HANG')}
-                  >
-                    Xử lý Khách trả hàng (Hoàn kho & trừ điểm)
-                  </Button>
-                )}
+              return (
+                <div className="space-y-3 rounded-sm border border-[#ffd6cc] bg-shp-light p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[#555]">
+                      Quy trình duyệt tuần tự theo phân quyền (lưu dấu vết người xác nhận)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Tag color={PAYMENT_STATUS_META[ord.trangThaiTt]?.color || 'default'} className="m-0!">
+                        {PAYMENT_STATUS_META[ord.trangThaiTt]?.label || ord.trangThaiTt}
+                      </Tag>
+                      <Tag color={ORDER_STATUS_META[ord.trangThai]?.color || 'default'} className="m-0!">
+                        {ORDER_STATUS_META[ord.trangThai]?.label || ord.trangThai}
+                      </Tag>
+                    </div>
+                  </div>
 
-                {/* Payment Actions */}
-                {ord.trangThaiTt === 'CHUA_THANH_TOAN' &&
-                  !['DA_HUY', 'TRA_HANG'].includes(ord.trangThai) && (
-                    <Button
-                      icon={<DollarOutlined />}
-                      onClick={() => handleConfirmPayOrRefund('THU_TIEN')}
-                      className="border-shp-green! bg-white! text-shp-green! hover:bg-[#e8f7f5]!"
-                    >
-                      Xác nhận Đã thu tiền ({formatVnd(ord.tongThanhToan)})
-                    </Button>
+                  {currentStep >= 0 && (
+                    <div className="rounded-[2px] bg-white px-3 py-2.5 border border-[#ffe3db]">
+                      <Steps
+                        size="small"
+                        current={currentStep}
+                        items={[
+                          { title: '1. Chờ duyệt', description: 'Khách đặt' },
+                          { title: '2. Đã duyệt', description: 'Thu ngân / QL' },
+                          { title: '3. Đang giao', description: 'Thủ kho xuất' },
+                          { title: '4. Hoàn thành', description: 'Thu ngân / QL' },
+                        ]}
+                      />
+                    </div>
                   )}
-                {ord.trangThaiTt === 'CHO_HOAN_TIEN' && (
-                  <Button
-                    danger
-                    type="primary"
-                    onClick={() => handleConfirmPayOrRefund('HOAN_TIEN')}
-                  >
-                    Xác nhận Hoàn tiền cho khách ({formatVnd(ord.tongThanhToan)})
-                  </Button>
-                )}
-              </div>
-            </div>
+
+                  {/* Cảnh báo điều kiện tuần tự trước khi bấm */}
+                  {ord.trangThai === 'CHO_XAC_NHAN' && isPrepaidUnpaid && (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      className="text-xs!"
+                      message={`Đơn thanh toán trước (${ord.phuongThucTt}) chưa thu tiền — Thu ngân/Quản lý cần xác nhận Đã thu tiền trước khi duyệt sang Kho.`}
+                    />
+                  )}
+                  {ord.trangThai === 'DA_XAC_NHAN' && !canWarehouseHandover && (
+                    <Alert
+                      type="info"
+                      showIcon
+                      icon={<TruckOutlined />}
+                      className="text-xs!"
+                      message="Đơn đã qua Bước 2 — Hiện đang chờ Thủ kho đóng gói, xuất kho & nhập mã vận đơn tại phân hệ Kho hàng (Bước 3)."
+                    />
+                  )}
+                  {ord.trangThai === 'DANG_GIAO' && isUnpaid && (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      className="text-xs!"
+                      message="Đơn COD chưa ghi nhận thu tiền — Cần xác nhận Đã thu tiền COD trước khi chốt Hoàn thành đơn."
+                    />
+                  )}
+
+                  <div className="flex flex-wrap gap-2">
+                    {/* Bước 2: Thu ngân / Quản lý / Admin duyệt đơn */}
+                    {ord.trangThai === 'CHO_XAC_NHAN' && canConfirmOrder && (
+                      <>
+                        {isPrepaidUnpaid && (
+                          <Button
+                            type="primary"
+                            icon={<DollarOutlined />}
+                            onClick={() => handleConfirmPayOrRefund('THU_TIEN')}
+                            className="border-0! bg-shp-green! hover:opacity-90!"
+                          >
+                            Bước 2a: Xác nhận Đã thu tiền ({formatVnd(ord.tongThanhToan)})
+                          </Button>
+                        )}
+                        <Tooltip
+                          title={
+                            isPrepaidUnpaid
+                              ? 'Hãy xác nhận thu tiền đơn trả trước trước khi duyệt sang Kho'
+                              : 'Duyệt đơn và chuyển sang Thủ kho soạn hàng'
+                          }
+                        >
+                          <Button
+                            type="primary"
+                            icon={<CheckOutlined />}
+                            disabled={isPrepaidUnpaid}
+                            onClick={() => triggerStatusTransition('DA_XAC_NHAN')}
+                          >
+                            Bước 2: Duyệt đơn sang Kho
+                          </Button>
+                        </Tooltip>
+                        <Button danger onClick={() => triggerStatusTransition('DA_HUY')}>
+                          Hủy đơn (Hoàn kho)
+                        </Button>
+                      </>
+                    )}
+
+                    {/* Bước 3: CHỈ Thủ kho / Admin xuất kho bàn giao ĐVVC */}
+                    {ord.trangThai === 'DA_XAC_NHAN' && (
+                      <>
+                        {canWarehouseHandover ? (
+                          <Button
+                            type="primary"
+                            icon={<TruckOutlined />}
+                            onClick={() => triggerStatusTransition('DANG_GIAO')}
+                          >
+                            Bước 3 (Thủ kho): Xuất kho &amp; Bàn giao ĐVVC
+                          </Button>
+                        ) : (
+                          userRole === 'QUAN_LY' && (
+                            <Link to="/admin/warehouse" state={{ tab: 'packing' }}>
+                              <Button icon={<TruckOutlined />}>Theo dõi ở Kho hàng</Button>
+                            </Link>
+                          )
+                        )}
+                        {canConfirmOrder && (
+                          <Button danger onClick={() => triggerStatusTransition('DA_HUY')}>
+                            Hủy đơn trước khi xuất
+                          </Button>
+                        )}
+                      </>
+                    )}
+
+                    {/* Bước 4: Thu ngân / Quản lý / Admin thu COD & chốt hoàn thành */}
+                    {ord.trangThai === 'DANG_GIAO' && canConfirmOrder && (
+                      <>
+                        {isUnpaid && (
+                          <Button
+                            type="primary"
+                            icon={<DollarOutlined />}
+                            onClick={() => handleConfirmPayOrRefund('THU_TIEN')}
+                            className="border-0! bg-shp-green! hover:opacity-90!"
+                          >
+                            Bước 4a: Xác nhận Đã thu COD ({formatVnd(ord.tongThanhToan)})
+                          </Button>
+                        )}
+                        <Tooltip
+                          title={
+                            isUnpaid
+                              ? 'Vui lòng xác nhận Đã thu tiền COD trước khi chốt Hoàn thành'
+                              : 'Chốt giao thành công & tự động cộng điểm VIP cho khách'
+                          }
+                        >
+                          <Button
+                            type="primary"
+                            disabled={isUnpaid}
+                            className={!isUnpaid ? 'border-0! bg-shp-green! hover:opacity-90!' : ''}
+                            onClick={() => triggerStatusTransition('HOAN_THANH')}
+                          >
+                            Bước 4: Xác nhận Hoàn thành
+                          </Button>
+                        </Tooltip>
+                        {isManagerOrAdmin && (
+                          <Button danger onClick={() => triggerStatusTransition('TRA_HANG')}>
+                            Quản lý duyệt Trả hàng
+                          </Button>
+                        )}
+                      </>
+                    )}
+
+                    {/* Trả hàng sau hoàn thành: chỉ Quản lý / Admin */}
+                    {ord.trangThai === 'HOAN_THANH' && isManagerOrAdmin && (
+                      <Button
+                        danger
+                        icon={<RollbackOutlined />}
+                        onClick={() => triggerStatusTransition('TRA_HANG')}
+                      >
+                        Quản lý duyệt Trả hàng (Hoàn kho &amp; trừ điểm)
+                      </Button>
+                    )}
+
+                    {/* Xác nhận thu tiền khi đơn đang DA_XAC_NHAN mà chưa thanh toán */}
+                    {ord.trangThai === 'DA_XAC_NHAN' &&
+                      ord.trangThaiTt === 'CHUA_THANH_TOAN' &&
+                      canConfirmOrder && (
+                        <Button
+                          icon={<DollarOutlined />}
+                          onClick={() => handleConfirmPayOrRefund('THU_TIEN')}
+                          className="border-shp-green! bg-white! text-shp-green! hover:bg-[#e8f7f5]!"
+                        >
+                          Xác nhận Đã thu tiền ({formatVnd(ord.tongThanhToan)})
+                        </Button>
+                      )}
+
+                    {/* Hoàn tiền: chỉ Quản lý / Admin */}
+                    {ord.trangThaiTt === 'CHO_HOAN_TIEN' && isManagerOrAdmin && (
+                      <Button
+                        danger
+                        type="primary"
+                        onClick={() => handleConfirmPayOrRefund('HOAN_TIEN')}
+                      >
+                        Quản lý xác nhận Hoàn tiền ({formatVnd(ord.tongThanhToan)})
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             <Descriptions bordered size="small" column={2}>
               <Descriptions.Item label="Người nhận">{ord.tenNguoiNhan}</Descriptions.Item>
@@ -907,19 +1062,35 @@ export default function OrderManagePage() {
 
             <div>
               <h4 className="mb-3 text-sm font-medium text-shp-text">
-                Timeline đơn hàng (Bảng LICH_SU_DON_HANG)
+                Nhật ký xác nhận &amp; Người chịu trách nhiệm (Bảng LICH_SU_DON_HANG)
               </h4>
               <Timeline
-                items={(detail.timeline || []).map((t) => ({
-                  color: t.trangThaiMoi === 'DA_HUY' ? 'red' : '#ee4d2d',
+                items={(detail.timelineEntries?.length ? detail.timelineEntries : detail.timeline || []).map((t) => ({
+                  color:
+                    t.trangThaiMoi === 'DA_HUY' || t.trangThaiMoi === 'TRA_HANG'
+                      ? 'red'
+                      : t.trangThaiMoi === 'HOAN_THANH'
+                      ? 'green'
+                      : '#ee4d2d',
                   children: (
-                    <div className="text-xs text-shp-text">
-                      <strong className="font-medium">
-                        {ORDER_STATUS_META[t.trangThaiMoi]?.label || t.trangThaiMoi}
-                      </strong>{' '}
-                      <span className="text-shp-muted">({t.trangThaiMoi})</span> ·{' '}
-                      <span className="text-shp-muted">{formatDateTime(t.thoiGian)}</span>
-                      {t.ghiChu ? ` — ${t.ghiChu}` : ''}
+                    <div className="space-y-1 text-xs text-shp-text">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <strong className="font-medium">
+                          {ORDER_STATUS_META[t.trangThaiMoi]?.label || t.trangThaiMoi}
+                        </strong>
+                        <span className="text-shp-muted">({t.trangThaiMoi})</span>
+                        <span className="text-shp-muted">· {formatDateTime(t.thoiGian)}</span>
+                      </div>
+                      {t.tenNguoiThaoTac && (
+                        <div className="inline-flex items-center gap-1 rounded-[2px] border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] text-blue-800">
+                          <UserOutlined />
+                          <span>
+                            Người xác nhận: <strong>{t.tenNguoiThaoTac}</strong>
+                            {t.chucVuNguoiThaoTac ? ` · ${t.chucVuNguoiThaoTac}` : ''}
+                          </span>
+                        </div>
+                      )}
+                      {t.ghiChu && <div className="text-[#555]">{t.ghiChu}</div>}
                     </div>
                   ),
                 }))}

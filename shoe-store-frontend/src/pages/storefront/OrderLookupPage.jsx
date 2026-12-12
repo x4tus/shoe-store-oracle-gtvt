@@ -10,7 +10,7 @@ import {
   InboxOutlined,
   PhoneOutlined,
   SearchOutlined,
-  ShopOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import axiosClient from '../../api/axiosClient';
 import {
@@ -65,8 +65,7 @@ export default function OrderLookupPage() {
             <span>Tra Cứu Đơn Hàng &amp; Hành Trình Vận Chuyển</span>
           </h1>
           <p className="text-xs text-shp-muted mt-1 mb-0">
-            Dành cho cả khách đặt nhanh không cần đăng nhập (Guest Checkout) — nhập Mã đơn hàng và Số điện thoại nhận
-            hàng để kiểm tra tiến trình giao hàng.
+            Nhập Mã đơn hàng và Số điện thoại nhận hàng để kiểm tra lịch sử phê duyệt và tiến trình giao hàng theo thời gian thực.
           </p>
         </div>
 
@@ -211,11 +210,11 @@ export default function OrderLookupPage() {
               {/* Cột phải: Timeline từ LICH_SU_DON_HANG */}
               <div className="lg:col-span-7 p-6">
                 <h2 className="text-base font-medium text-shp-text mb-4 mt-0">
-                  Lịch Sử Tiến Trình Đơn Hàng
+                  Lịch Sử Tiến Trình &amp; Người Xác Nhận
                 </h2>
-                {detail.timeline && detail.timeline.length > 0 ? (
+                {(detail.timelineEntries?.length || detail.timeline?.length) > 0 ? (
                   <Timeline
-                    items={detail.timeline.map((t) => ({
+                    items={(detail.timelineEntries?.length ? detail.timelineEntries : detail.timeline).map((t) => ({
                       color:
                         t.trangThaiMoi === 'DA_HUY'
                           ? 'red'
@@ -223,13 +222,19 @@ export default function OrderLookupPage() {
                             ? 'green'
                             : '#ee4d2d',
                       children: (
-                        <div className="pb-1">
+                        <div className="pb-1 space-y-0.5">
                           <div className="text-sm font-medium text-shp-text">
                             {ORDER_STATUS_META[t.trangThaiMoi]?.label || t.trangThaiMoi}{' '}
                             <span className="text-xs font-normal text-shp-muted">
                               • {formatDateTime(t.thoiGian)}
                             </span>
                           </div>
+                          {t.tenNguoiThaoTac && (
+                            <div className="text-xs text-[#05a]">
+                              Xác nhận bởi: <strong>{t.tenNguoiThaoTac}</strong>
+                              {t.chucVuNguoiThaoTac ? ` (${t.chucVuNguoiThaoTac})` : ''}
+                            </div>
+                          )}
                           {t.ghiChu && <div className="text-xs text-shp-muted mt-0.5">{t.ghiChu}</div>}
                         </div>
                       ),
@@ -246,11 +251,8 @@ export default function OrderLookupPage() {
           <div className="shp-card overflow-hidden">
             <div className="px-6 py-3.5 border-b border-shp-border flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
-                <span className="bg-shp text-white text-[11px] px-1.5 py-0.5 rounded-sm font-medium leading-none">
-                  Yêu thích
-                </span>
-                <ShopOutlined className="text-shp-muted" />
-                <span className="font-medium text-shp-text text-sm">ShoeStore Chính Hãng</span>
+                <SafetyCertificateOutlined className="text-shp text-sm" />
+                <span className="font-medium text-shp-text text-sm">Sản phẩm trong đơn hàng ShoeStore</span>
               </div>
               <span className="text-shp-muted">{detail.items?.length || 0} sản phẩm</span>
             </div>

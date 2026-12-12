@@ -73,6 +73,11 @@ INSERT INTO tai_khoan (ma_tk, email, sdt, mat_khau_hash, ma_vt, da_xac_thuc) VAL
 INSERT INTO tai_khoan (ma_tk, email, sdt, mat_khau_hash, ma_vt, da_xac_thuc) VALUES (25, 'thao.dang@gmail.com',   '0912345601', '$2a$10$ZGDlKFanWLe8uDURAWygP.nkyZ1SgzUumqBFO9ct/kgsArw7PUv/O', 5, 1);
 INSERT INTO tai_khoan (ma_tk, email, sdt, mat_khau_hash, ma_vt, da_xac_thuc) VALUES (26, 'vy.ngo@gmail.com',      '0912345602', '$2a$10$ZGDlKFanWLe8uDURAWygP.nkyZ1SgzUumqBFO9ct/kgsArw7PUv/O', 5, 1);
 
+-- Đặt tuổi tài khoản cho 15 khách hàng thành viên lâu năm (45 ngày) để phân biệt với tài khoản vừa đăng ký OTP mới (dùng cho mã Khách Mới <= 7 ngày)
+UPDATE tai_khoan
+   SET ngay_tao = SYSTIMESTAMP - INTERVAL '45' DAY
+ WHERE ma_tk IN (8, 9, 10, 11, 12, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26);
+
 -- ----------------------------------------------------------------------------
 -- 2. THƯƠNG HIỆU (9 bản ghi — Logo SVG local 100% offline; Asics = 0 SP test LEFT JOIN)
 -- ----------------------------------------------------------------------------
@@ -505,26 +510,32 @@ INSERT INTO dia_chi_kh (ma_dc, ma_kh, loai_dia_chi, ten_nguoi_nhan, sdt_nguoi_nh
 VALUES (24, 2,  'VAN_PHONG', 'Trần Thị Bình',     '0902223344', 'Đà Nẵng',   'Hải Châu',    'Hải Châu 1',    '02 Quang Trung', 0);
 
 -- ----------------------------------------------------------------------------
--- 9. KHUYẾN MÃI / VOUCHER (9 mã: 7 đang hoạt động + 2 hết hạn/tạm khóa)
+-- 9. KHUYẾN MÃI / VOUCHER (12 mã: 10 đang hoạt động theo thời gian thực + 2 hết hạn/tạm khóa)
 -- ----------------------------------------------------------------------------
 INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
-VALUES (1, 'CHAOBANMOI',   'Giảm 200K cho khách mới',          'Áp dụng cho đơn từ 1.500.000đ, mỗi khách tối đa 1 lần',     'TIEN_MAT',  200000, NULL,    1500000, 1, DATE '2026-01-01', DATE '2027-12-31', 100, 1);
+VALUES (1, 'CHAOBANMOI',   'Giảm 200K cho khách mới [NEW_7D]', 'Áp dụng cho tài khoản mới tạo <= 7 ngày, đơn từ 1.500.000đ, tối đa 1 lượt/khách', 'TIEN_MAT',  200000, NULL,    1500000, 1, DATE '2026-01-01', TRUNC(SYSDATE) + 30, 100, 1);
 INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
-VALUES (2, 'SALE10',       'Giảm 10% tối đa 500K',             'Áp dụng cho mọi đơn hàng từ 3.000.000đ',                    'PHAN_TRAM', 10,     500000,  3000000, 5, DATE '2026-01-01', DATE '2027-12-31', 120, 1);
+VALUES (2, 'SALE10',       'Giảm 10% tối đa 500K',             'Áp dụng cho mọi đơn hàng từ 3.000.000đ',                    'PHAN_TRAM', 10,     500000,  3000000, 5, DATE '2026-01-01', TRUNC(SYSDATE) + 45, 120, 1);
 INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
-VALUES (3, 'VIP15',        'Ưu đãi VIP giảm 15% tối đa 800K',  'Đặc quyền khách mua đơn từ 5.000.000đ trở lên',             'PHAN_TRAM', 15,     800000,  5000000, 5, DATE '2026-01-01', DATE '2027-12-31', 60,  1);
+VALUES (3, 'VIP15',        'Ưu đãi VIP giảm 15% tối đa 800K',  'Đặc quyền khách mua đơn từ 5.000.000đ trở lên',             'PHAN_TRAM', 15,     800000,  5000000, 5, DATE '2026-01-01', TRUNC(SYSDATE) + 60, 60,  1);
 INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
-VALUES (4, 'GIAM50K',      'Trợ giá 50K mọi đơn từ 1 triệu',   'Không giới hạn thương hiệu, dùng thả ga',                   'TIEN_MAT',  50000,  NULL,    1000000, 10,DATE '2026-01-01', DATE '2027-12-31', 300, 1);
+VALUES (4, 'GIAM50K',      'Trợ giá 50K mọi đơn từ 1 triệu',   'Không giới hạn thương hiệu, dùng thả ga',                   'TIEN_MAT',  50000,  NULL,    1000000, 10,DATE '2026-01-01', TRUNC(SYSDATE) + 30, 300, 1);
 INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
 VALUES (5, 'SUMMER2025',   'Khuyến mãi Hè 2025 (Đã hết hạn)',  'Chương trình mùa hè đã kết thúc',                           'PHAN_TRAM', 20,     400000,  2000000, 1, DATE '2025-06-01', DATE '2025-08-31', 50,  0);
 INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
-VALUES (6, 'MALL100K',     'Voucher ShoeStore Mall giảm 100K', 'Áp dụng cho đơn từ 2.000.000đ trở lên',                     'TIEN_MAT',  100000, NULL,    2000000, 4, DATE '2026-01-01', DATE '2027-12-31', 150, 1);
+VALUES (6, 'SHOE100K',     'Voucher ShoeStore giảm 100K',      'Áp dụng cho đơn từ 2.000.000đ trở lên',                     'TIEN_MAT',  100000, NULL,    2000000, 4, DATE '2026-01-01', TRUNC(SYSDATE) + 30, 150, 1);
 INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
-VALUES (7, 'RUN2026',      'Ưu đãi Runner giảm 12% max 450K',  'Đồng hành giải chạy bộ 2026, đơn từ 2.500.000đ',            'PHAN_TRAM', 12,     450000,  2500000, 3, DATE '2026-01-01', DATE '2027-12-31', 80,  1);
+VALUES (7, 'RUN2026',      'Ưu đãi Runner giảm 12% max 450K',  'Đồng hành giải chạy bộ 2026, đơn từ 2.500.000đ',            'PHAN_TRAM', 12,     450000,  2500000, 3, DATE '2026-01-01', TRUNC(SYSDATE) + 20, 80,  1);
 INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
-VALUES (8, 'FREESHIP30',   'Hỗ trợ vận chuyển 30K',            'Giảm thẳng 30K cho mọi đơn hàng từ 500.000đ',               'TIEN_MAT',  30000,  NULL,    500000,  10,DATE '2026-01-01', DATE '2027-12-31', 500, 1);
+VALUES (8, 'FREESHIP30',   'Hỗ trợ vận chuyển 30K',            'Giảm thẳng 30K cho mọi đơn hàng từ 500.000đ',               'TIEN_MAT',  30000,  NULL,    500000,  10,DATE '2026-01-01', TRUNC(SYSDATE) + 30, 500, 1);
 INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
 VALUES (9, 'BLACKFRI25',   'Black Friday 2025 (Đã khóa)',      'Chương trình ưu đãi Black Friday năm ngoái',                'PHAN_TRAM', 25,     1000000, 4000000, 1, DATE '2025-11-20', DATE '2025-11-30', 100, 0);
+INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
+VALUES (10, 'NEWMEM100K',  'Quà chào thành viên mới -100K [NEW_7D]', 'Dành riêng cho tài khoản vừa đăng ký <= 7 ngày, giới hạn 1 lượt/người', 'TIEN_MAT', 100000, NULL, 1000000, 1, DATE '2026-01-01', TRUNC(SYSDATE) + 14, 50, 1);
+INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
+VALUES (11, 'FLASH200K',   'Flash Sale giới hạn 15 suất -200K', 'Số lượng có hạn theo thời gian thực, mỗi khách chỉ 1 lượt', 'TIEN_MAT',  200000, NULL,    2500000, 1, DATE '2026-01-01', TRUNC(SYSDATE) + 2,  15,  1);
+INSERT INTO khuyen_mai (ma_km, ma_code, ten_km, mo_ta, loai_giam, gia_tri_giam, giam_toi_da, don_toi_thieu, gioi_han_moi_khach, ngay_bat_dau, ngay_ket_thuc, so_luong_toi_da, trang_thai)
+VALUES (12, 'HANOI12',     'Ưu đãi nội thành Hà Nội -12%',     'Giảm 12% tối đa 350K cho đơn từ 1.800.000đ, tối đa 2 lượt/khách', 'PHAN_TRAM', 12, 350000, 1800000, 2, DATE '2026-01-01', TRUNC(SYSDATE) + 5,  40,  1);
 
 -- ----------------------------------------------------------------------------
 -- 10. NHẬP KHO QUA PKG_BAN_HANG (14 PHIẾU NHẬP: 11 DA_NHAP, 2 NHAP_TAM, 1 DA_HUY)
@@ -765,7 +776,7 @@ BEGIN
 
     -- ĐƠN 6: KH 9 mua ONLINE (Converse Run Star + NB 530), MOMO -> HOAN_THANH
     pkg_ban_hang.sp_tao_don_hang(
-        p_ma_kh => 9, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'MALL100K', p_phuong_thuc_tt => 'MOMO',
+        p_ma_kh => 9, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'SHOE100K', p_phuong_thuc_tt => 'MOMO',
         p_ngay_dat => TIMESTAMP '2026-08-14 11:30:00',
         p_ma_dh_out => v_dh, p_ma_code_out => v_code
     );
@@ -943,7 +954,7 @@ BEGIN
 
     -- ĐƠN 19: KH 17 mua ONLINE (Converse Run Star + NB 574 Hồng), COD -> HOAN_THANH
     pkg_ban_hang.sp_tao_don_hang(
-        p_ma_kh => 17, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'MALL100K', p_phuong_thuc_tt => 'COD',
+        p_ma_kh => 17, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'SHOE100K', p_phuong_thuc_tt => 'COD',
         p_ngay_dat => TIMESTAMP '2026-10-28 19:10:00',
         p_ma_dh_out => v_dh, p_ma_code_out => v_code
     );
@@ -970,7 +981,7 @@ BEGIN
     -- ===================== THÁNG 11/2026 (7 ĐƠN: 6 HOAN_THANH + 1 DA_HUY) =====================
     -- ĐƠN 21: KH 6 mua ONLINE 2 đôi New Balance -> HOAN_THANH (VNPAY)
     pkg_ban_hang.sp_tao_don_hang(
-        p_ma_kh => 6, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'MALL100K', p_phuong_thuc_tt => 'VNPAY',
+        p_ma_kh => 6, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'SHOE100K', p_phuong_thuc_tt => 'VNPAY',
         p_ngay_dat => TIMESTAMP '2026-11-04 19:00:00',
         p_ma_dh_out => v_dh, p_ma_code_out => v_code
     );
@@ -1146,7 +1157,7 @@ BEGIN
 
     -- ĐƠN 34: KH 16 mua ONLINE (Hoka Clifton 9 Trắng), CHUYEN_KHOAN -> DANG_GIAO
     pkg_ban_hang.sp_tao_don_hang(
-        p_ma_kh => 16, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'MALL100K', p_phuong_thuc_tt => 'CHUYEN_KHOAN',
+        p_ma_kh => 16, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'SHOE100K', p_phuong_thuc_tt => 'CHUYEN_KHOAN',
         p_ngay_dat => TIMESTAMP '2026-12-08 16:50:00',
         p_ma_dh_out => v_dh, p_ma_code_out => v_code
     );
@@ -1190,7 +1201,7 @@ BEGIN
 
     -- ĐƠN 37: KH 15 mua ONLINE (Adidas Barricade Trắng + Vans Old Skool), COD -> DA_XAC_NHAN
     pkg_ban_hang.sp_tao_don_hang(
-        p_ma_kh => 15, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'MALL100K', p_phuong_thuc_tt => 'COD',
+        p_ma_kh => 15, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'SHOE100K', p_phuong_thuc_tt => 'COD',
         p_ngay_dat => TIMESTAMP '2026-12-10 08:50:00',
         p_ma_dh_out => v_dh, p_ma_code_out => v_code
     );
@@ -1236,7 +1247,7 @@ BEGIN
 
     -- ĐƠN 41: KH 6 đặt ONLINE mới -> CHO_XAC_NHAN
     pkg_ban_hang.sp_tao_don_hang(
-        p_ma_kh => 6, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'MALL100K', p_phuong_thuc_tt => 'COD',
+        p_ma_kh => 6, p_hinh_thuc_mua => 'ONLINE', p_ma_code_km => 'SHOE100K', p_phuong_thuc_tt => 'COD',
         p_ngay_dat => TIMESTAMP '2026-12-11 13:40:00', p_ghi_chu => 'Cho kiểm tra hàng trước khi thanh toán',
         p_ma_dh_out => v_dh, p_ma_code_out => v_code
     );

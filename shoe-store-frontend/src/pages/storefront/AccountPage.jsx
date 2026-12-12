@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   App,
   Button,
@@ -19,6 +19,7 @@ import {
 } from 'antd';
 import {
   CameraOutlined,
+  ClockCircleOutlined,
   CreditCardOutlined,
   CrownFilled,
   DeleteOutlined,
@@ -26,11 +27,11 @@ import {
   EnvironmentOutlined,
   FileTextOutlined,
   GiftOutlined,
+  InfoCircleOutlined,
   LockOutlined,
   PlusOutlined,
   RedoOutlined,
   SearchOutlined,
-  ShopOutlined,
   StarFilled,
   UserOutlined,
 } from '@ant-design/icons';
@@ -44,9 +45,11 @@ import {
   formatDate,
   formatDateTime,
   formatVnd,
+  formatVoucherCountdown,
   MEMBER_TIER_META,
   ORDER_STATUS_META,
   PAYMENT_STATUS_META,
+  VN_MOBILE_REGEX,
 } from '../../utils/format';
 
 const ORDER_STATUS_TABS = [
@@ -68,7 +71,7 @@ const ADDRESS_TYPE_LABELS = {
 const RATE_DESC = ['Tệ', 'Không hài lòng', 'Bình thường', 'Hài lòng', 'Tuyệt vời'];
 
 const EMPTY_LOC = {
-  tinhThanh: '',
+  tinhThanh: 'Thành phố Hà Nội',
   quanHuyen: '',
   xaPhuong: '',
   duongSoNha: '',
@@ -77,6 +80,7 @@ const EMPTY_LOC = {
 export default function AccountPage() {
   const { message } = App.useApp();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, refreshMe } = useAuthStore();
   const { items: cartItems, addItem, fetchCart } = useCartStore();
@@ -109,6 +113,7 @@ export default function AccountPage() {
   const [addrForm] = Form.useForm();
 
   const [manualVoucherCode, setManualVoucherCode] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [cancelModal, setCancelModal] = useState({ open: false, maDh: null });
   const [cancelForm] = Form.useForm();
@@ -185,6 +190,13 @@ export default function AccountPage() {
   }, []);
 
   useEffect(() => {
+    if (activeSection !== 'vouchers') return undefined;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [activeSection]);
+
+  useEffect(() => {
     if (user) {
       profileForm.setFieldsValue({ hoTen: user.hoTen, sdt: user.sdt });
     }
@@ -229,7 +241,7 @@ export default function AccountPage() {
   );
 
   if (!user) {
-    return <Navigate to="/dang-nhap" replace />;
+    return <Navigate to="/dang-nhap" replace state={{ from: location.pathname + location.search }} />;
   }
 
   const openOrderDetail = async (maDh) => {
@@ -427,7 +439,13 @@ export default function AccountPage() {
 
   const renderVoucherTicket = (v, isClaimed) => {
     const minOrder = Number(v.donToiThieu || 0);
-    const remaining = Math.max(0, Number(v.soLuongToiDa || 0) - Number(v.soLuongDaDung || 0));
+    const totalQuota = Number(v.soLuongToiDa || 0);
+    const remaining =
+      v.soLuongConLai !== undefined && v.soLuongConLai !== null
+        ? Math.max(0, Number(v.soLuongConLai))
+        : Math.max(0, totalQuota - Number(v.soLuongDaDung || 0));
+    const countdown = formatVoucherCountdown(v.hetHanLuc, v.ngayKetThuc, nowMs);
+    const isEligible = v.duDieuKien !== false && !countdown.expired && remaining > 0;
     const isSelected = String(selectedCode || '').toUpperCase() === String(v.maCode || '').toUpperCase();
     const badgeText =
       v.loaiGiam === 'PHAN_TRAM'
@@ -439,9 +457,9 @@ export default function AccountPage() {
         key={v.maKm}
         className={`shp-voucher border transition-colors ${
           isSelected ? 'border-shp ring-1 ring-shp/25' : 'border-shp-border'
-        }`}
+        } ${!isEligible ? 'opacity-65 bg-[#fafafa]' : ''}`}
       >
-        <div className="shp-voucher-left w-[96px]!">
+        <div className={`shp-voucher-left w-[96px]! ${!isEligible ? 'grayscale opacity-75' : ''}`}>
           <span className="text-[10px] uppercase tracking-wider text-white/85">ShoeStore</span>
           <span className="text-lg font-bold leading-tight mt-0.5">{badgeText}</span>
           <span className="text-[10px] bg-white/20 px-1.5 py-[1px] rounded-[2px] mt-1 font-mono">
@@ -451,8 +469,13 @@ export default function AccountPage() {
 
         <div className="flex-1 min-w-0 p-3 flex items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-sm font-medium text-shp-text line-clamp-1">{v.tenKm}</span>
+              {v.chiDanhChoKhachMoi && (
+                <Tag color="gold" className="m-0! text-[10px]! leading-tight">
+                  Khách mới (≤{v.soNgayTaiKhoanToiDa || 7} ngày)
+                </Tag>
+              )}
               {isSelected && (
                 <Tag color="volcano" className="m-0! text-[10px]! leading-tight">
                   Đang chọn
@@ -462,19 +485,38 @@ export default function AccountPage() {
             <div className="text-xs text-shp-muted">
               Đơn tối thiểu {formatVnd(minOrder)}
               {v.giamToiDa ? ` · Giảm tối đa ${formatVnd(v.giamToiDa)}` : ''}
+              {` · Tối đa ${v.gioiHanMoiKhach || 1} lượt/khách`}
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-black/45">
-              <span>HSD: {formatDate(v.ngayKetThuc)}</span>
-              <span>· Còn {remaining} lượt</span>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px]">
+              <span className={`font-medium flex items-center gap-1 ${countdown.urgent ? 'text-shp' : 'text-black/55'}`}>
+                <ClockCircleOutlined /> {countdown.text}
+              </span>
+              <span className="text-black/45">
+                Còn {remaining}/{totalQuota} lượt
+              </span>
+              {v.conLuotCuaToi !== undefined && v.conLuotCuaToi !== null && (
+                <span className={v.conLuotCuaToi > 0 ? 'text-emerald-700' : 'text-red-600'}>
+                  Của bạn: {v.conLuotCuaToi}/{v.gioiHanMoiKhach || 1}
+                </span>
+              )}
             </div>
+            {!isEligible && (
+              <div className="text-[11px] text-shp flex items-start gap-1 leading-snug">
+                <InfoCircleOutlined className="mt-0.5 shrink-0" />
+                <span>{v.lyDoKhongDuDieuKien || (countdown.expired ? 'Mã đã hết hạn' : 'Mã đã hết lượt')}</span>
+              </div>
+            )}
           </div>
 
           <div className="shrink-0">
-            {isClaimed ? (
+            {!isEligible ? (
+              <Tag icon={<LockOutlined />} color="default" className="m-0!">
+                Không đủ ĐK
+              </Tag>
+            ) : isClaimed ? (
               <Button
                 type="primary"
                 size="small"
-                disabled={remaining <= 0}
                 onClick={() => handleUseVoucherNow(v.maCode)}
               >
                 Dùng ngay
@@ -484,7 +526,6 @@ export default function AccountPage() {
                 type="primary"
                 ghost
                 size="small"
-                disabled={remaining <= 0}
                 onClick={() => {
                   const added = claimVoucher(v.maCode);
                   if (added) {
@@ -711,10 +752,7 @@ export default function AccountPage() {
                         {/* Header đơn hàng */}
                         <div className="px-5 py-3 border-b border-shp-border flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="bg-shp text-white text-[11px] px-1.5 py-0.5 rounded-sm font-medium leading-none">
-                              Yêu thích
-                            </span>
-                            <ShopOutlined className="text-shp-muted" />
+                            <FileTextOutlined className="text-shp" />
                             <span className="font-medium text-shp-text text-sm">{o.maCodeDh}</span>
                             <span className="text-shp-muted">•</span>
                             <span className="text-shp-muted">{formatDateTime(o.ngayDat)}</span>
@@ -1016,10 +1054,10 @@ export default function AccountPage() {
                     label="Số điện thoại"
                     rules={[
                       { required: true, message: 'Vui lòng nhập số điện thoại' },
-                      { pattern: /^0[0-9]{9,10}$/, message: 'SĐT gồm 10-11 chữ số bắt đầu bằng 0' },
+                      { pattern: VN_MOBILE_REGEX, message: 'SĐT phải là số di động Việt Nam hợp lệ (10 chữ số)' },
                     ]}
                   >
-                    <Input placeholder="0901112233" />
+                    <Input placeholder="0901112233" maxLength={10} />
                   </Form.Item>
 
                   <Button type="primary" htmlType="submit" className="px-8!">
@@ -1071,7 +1109,7 @@ export default function AccountPage() {
                 <div>
                   <h1 className="text-lg font-medium text-shp-text m-0">Địa Chỉ Của Tôi</h1>
                   <p className="text-xs text-shp-muted mt-0.5 mb-0">
-                    Quản lý sổ địa chỉ giao hàng nhanh với bản đồ OpenStreetMap &amp; 63 tỉnh thành Việt Nam
+                    Quản lý sổ địa chỉ giao hàng nhanh tại Thành phố Hà Nội với bản đồ định vị chính xác
                   </p>
                 </div>
                 <Button type="primary" icon={<PlusOutlined />} onClick={openAddAddressModal}>
@@ -1369,19 +1407,25 @@ export default function AccountPage() {
               </div>
             </div>
 
-            {/* Timeline đơn hàng */}
+            {/* Timeline đơn hàng (hiển thị cả người xác nhận & chức vụ từng bước) */}
             <div>
-              <h4 className="text-sm font-medium text-shp-text uppercase mb-3">Lịch sử đơn hàng</h4>
+              <h4 className="text-sm font-medium text-shp-text uppercase mb-3">Lịch sử xử lý &amp; xác nhận đơn hàng</h4>
               <Timeline
-                items={(selectedOrder.timeline || []).map((t) => ({
-                  color: t.trangThaiMoi === 'DA_HUY' ? 'red' : 'green',
+                items={(selectedOrder.timelineEntries?.length ? selectedOrder.timelineEntries : selectedOrder.timeline || []).map((t) => ({
+                  color: t.trangThaiMoi === 'DA_HUY' ? 'red' : t.trangThaiMoi === 'HOAN_THANH' ? 'green' : 'blue',
                   children: (
-                    <div>
-                      <div className="text-sm font-medium text-shp-text">
-                        {ORDER_STATUS_META[t.trangThaiMoi]?.label || t.trangThaiMoi}{' '}
+                    <div className="space-y-0.5">
+                      <div className="text-sm font-medium text-shp-text flex flex-wrap items-center gap-1.5">
+                        <span>{ORDER_STATUS_META[t.trangThaiMoi]?.label || t.trangThaiMoi}</span>
                         <span className="text-xs font-normal text-shp-muted">• {formatDateTime(t.thoiGian)}</span>
                       </div>
-                      <div className="text-xs text-shp-muted">{t.ghiChu}</div>
+                      {t.tenNguoiThaoTac && (
+                        <div className="text-xs text-[#05a]">
+                          Người xác nhận: <strong>{t.tenNguoiThaoTac}</strong>
+                          {t.chucVuNguoiThaoTac ? ` (${t.chucVuNguoiThaoTac})` : ''}
+                        </div>
+                      )}
+                      {t.ghiChu && <div className="text-xs text-shp-muted">{t.ghiChu}</div>}
                     </div>
                   ),
                 }))}
@@ -1415,10 +1459,10 @@ export default function AccountPage() {
               label="Số điện thoại"
               rules={[
                 { required: true, message: 'Nhập SĐT' },
-                { pattern: /^0[0-9]{9,10}$/, message: 'SĐT gồm 10-11 chữ số bắt đầu bằng 0' },
+                { pattern: VN_MOBILE_REGEX, message: 'SĐT phải là số di động Việt Nam hợp lệ (10 chữ số)' },
               ]}
             >
-              <Input placeholder="0901112233" />
+              <Input placeholder="0901112233" maxLength={10} />
             </Form.Item>
             <Form.Item name="loaiDiaChi" label="Loại địa chỉ">
               <Select

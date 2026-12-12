@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { App, Avatar, Breadcrumb, Empty, Image, Modal, Rate, Skeleton, Table, Tag } from 'antd';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { App, Avatar, Breadcrumb, Button, Empty, Image, Modal, Rate, Result, Skeleton, Table, Tag } from 'antd';
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
@@ -22,6 +22,7 @@ import {
 import axiosClient from '../../api/axiosClient';
 import ProductCard from '../../components/ProductCard';
 import VoucherPickerModal from '../../components/VoucherPickerModal';
+import { useAuthStore } from '../../store/useAuthStore';
 import { useCartStore } from '../../store/useCartStore';
 import { useVoucherStore } from '../../store/useVoucherStore';
 import { FALLBACK_SHOE_IMG, formatDateTime, formatVnd, MEMBER_TIER_META } from '../../utils/format';
@@ -42,7 +43,9 @@ function useFlashCountdown() {
 export default function ProductDetailPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { message } = App.useApp();
+  const { user } = useAuthStore();
   const { addItem } = useCartStore();
   const { availableVouchers, claimedCodes, fetchAvailableVouchers } = useVoucherStore();
   const countdown = useFlashCountdown();
@@ -160,6 +163,15 @@ export default function ProductDetailPage() {
   };
 
   const handleAddToCart = async (buyNow = false) => {
+    if (!user) {
+      message.info('Vui lòng đăng nhập hoặc đăng ký tài khoản để thêm giỏ hàng và đặt mua!');
+      navigate('/dang-nhap', { state: { from: location.pathname } });
+      return;
+    }
+    if (!user.maKh) {
+      message.warning('Tài khoản nhân viên/quản trị không dùng để đặt đơn khách hàng. Vui lòng đăng nhập bằng tài khoản Khách hàng.');
+      return;
+    }
     if (!selectedVariant) {
       message.warning('Vui lòng chọn Màu sắc và Kích cỡ giày');
       return;
@@ -226,8 +238,17 @@ export default function ProductDetailPage() {
   if (!detail?.summary) {
     return (
       <div className="shp-container py-12">
-        <div className="shp-card py-16">
-          <Empty description="Không tìm thấy sản phẩm" />
+        <div className="shp-card py-10">
+          <Result
+            status="404"
+            title="Không tìm thấy sản phẩm"
+            subTitle="Sản phẩm không tồn tại hoặc đã ngừng kinh doanh."
+            extra={
+              <Button type="primary" onClick={() => navigate('/san-pham', { replace: true })}>
+                Xem danh sách giày
+              </Button>
+            }
+          />
         </div>
       </div>
     );
@@ -360,7 +381,7 @@ export default function ProductDetailPage() {
           {/* Tiêu đề + nhãn Mall */}
           <h1 className="text-xl font-medium text-shp-text leading-7 m-0">
             <span className="inline-block align-middle bg-[#d0011b] text-white text-[11px] font-medium px-1.5 py-[2px] rounded-[2px] mr-2">
-              Mall
+              Chính Hãng
             </span>
             {summary.tenSp}
           </h1>
@@ -423,7 +444,7 @@ export default function ProductDetailPage() {
             {/* Mã Giảm Giá Của Shop (claim ngay tại trang sản phẩm!) */}
             {availableVouchers.length > 0 && (
               <>
-                <div className="text-shp-muted pt-1">Mã Giảm Giá Của Shop</div>
+                <div className="text-shp-muted pt-1">Ưu Đãi &amp; Voucher</div>
                 <div className="flex flex-wrap items-center gap-2">
                   {availableVouchers.slice(0, 4).map((v) => {
                     const isClaimed = claimedCodes.includes(String(v.maCode || '').toUpperCase());
@@ -613,68 +634,6 @@ export default function ProductDetailPage() {
             >
               Mua Ngay
             </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ===== THANH THÔNG TIN GIAN HÀNG CHÍNH HÃNG (SHOPEE MALL OFFICIAL STORE BAR) ===== */}
-      <div className="shp-card p-5 flex flex-wrap items-center justify-between gap-6">
-        <div className="flex items-center gap-4 min-w-[260px]">
-          <div className="relative">
-            <div className="w-16 h-16 rounded-full bg-[#222] text-white flex items-center justify-center text-xl font-bold border border-black/10">
-              {summary.tenTh?.slice(0, 2).toUpperCase()}
-            </div>
-            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 bg-[#d0011b] text-white text-[9px] px-1.5 py-[1px] rounded-[2px] whitespace-nowrap">
-              ShoeStore Mall
-            </span>
-          </div>
-          <div className="space-y-1.5">
-            <div className="text-base font-medium text-shp-text">{summary.tenTh} Official Store</div>
-            <div className="text-xs text-shp-green flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-shp-green inline-block" /> Đang hoạt động
-            </div>
-            <div className="flex items-center gap-2 pt-0.5">
-              <Link
-                to={`/san-pham?thuongHieuSlug=${summary.thuongHieuSlug}`}
-                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs border border-black/15 rounded-[2px] text-shp-text! hover:bg-[#fafafa]"
-              >
-                <ShopOutlined /> Xem Shop
-              </Link>
-              <button
-                type="button"
-                onClick={() => setVoucherModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1 text-xs border border-shp bg-shp-light text-shp rounded-[2px] cursor-pointer hover:bg-shp-soft"
-              >
-                Lưu Voucher Shop
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-x-8 gap-y-2.5 text-xs border-t lg:border-t-0 lg:border-l border-black/10 pt-4 lg:pt-0 lg:pl-8">
-          <div className="flex items-center justify-between">
-            <span className="text-shp-muted">Đánh Giá</span>
-            <span className="text-shp font-medium">{summary.soLuotDanhGia || 1} ({Number(summary.diemSaoTb || 5).toFixed(1)}★)</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-shp-muted">Tỉ Lệ Phản Hồi</span>
-            <span className="text-shp font-medium">100%</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-shp-muted">Cam Kết</span>
-            <span className="text-shp font-medium">Chính Hãng 100%</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-shp-muted">Biến Thể Có Sẵn</span>
-            <span className="text-shp font-medium">{detail.variants?.length || 0} SKU</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-shp-muted">Thời Gian Phản Hồi</span>
-            <span className="text-shp font-medium">trong vài phút</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-shp-muted">Bảo Hành</span>
-            <span className="text-shp font-medium">12 tháng keo chỉ</span>
           </div>
         </div>
       </div>

@@ -51,14 +51,15 @@ export const useVoucherStore = create((set, get) => ({
   syncForUser: (maTk) => {
     const userKey = getWalletKey(maTk);
     const userCodes = readCodes(userKey);
-    // Khi đăng nhập, gộp luôn voucher khách đã lưu ở trạng thái guest vào ví cá nhân
+    // Xóa mã đang chọn cũ khi đổi tài khoản hoặc đăng xuất để tránh dính mã không hợp lệ của user khác
+    localStorage.removeItem(SELECTED_KEY);
     if (maTk) {
       const guestCodes = readCodes(getWalletKey(null));
       const merged = Array.from(new Set([...userCodes, ...guestCodes]));
       writeCodes(userKey, merged);
-      set({ claimedCodes: merged });
+      set({ claimedCodes: merged, selectedCode: '' });
     } else {
-      set({ claimedCodes: userCodes });
+      set({ claimedCodes: userCodes, selectedCode: '' });
     }
   },
 
@@ -81,6 +82,7 @@ export const useVoucherStore = create((set, get) => ({
   claimAllAvailable: () => {
     const { availableVouchers, claimedCodes } = get();
     const newCodes = availableVouchers
+      .filter((v) => v.duDieuKien !== false && (v.soLuongConLai === undefined || Number(v.soLuongConLai) > 0))
       .map((v) => String(v.maCode || '').toUpperCase())
       .filter((c) => c && !claimedCodes.includes(c));
     if (newCodes.length === 0) return 0;
