@@ -1,35 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Input, Select, Spin, Tag } from 'antd';
+import { App, Button, Input, Select, Spin } from 'antd';
 import { AimOutlined, EnvironmentFilled, GlobalOutlined, SearchOutlined } from '@ant-design/icons';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-const HANOI_PROVINCE = 'Thành phố Hà Nội';
-
-// Ranh giới tọa độ Thành phố Hà Nội (chặn thao tác ngoài phạm vi giao hàng Hà Nội)
-const HANOI_BBOX = { minLat: 20.55, maxLat: 21.40, minLng: 105.28, maxLng: 106.03 };
-const HANOI_BOUNDS = L.latLngBounds(
-  [HANOI_BBOX.minLat, HANOI_BBOX.minLng],
-  [HANOI_BBOX.maxLat, HANOI_BBOX.maxLng]
+// Ranh giới lãnh thổ Việt Nam (chỉ cho phép định vị & tìm kiếm trong Việt Nam)
+const VN_BBOX = { minLat: 8.18, maxLat: 23.40, minLng: 102.14, maxLng: 109.47 };
+const VN_BOUNDS = L.latLngBounds(
+  [VN_BBOX.minLat, VN_BBOX.minLng],
+  [VN_BBOX.maxLat, VN_BBOX.maxLng]
 );
-// Mặc định: Trường ĐH Giao thông Vận tải (Số 3 Cầu Giấy, Hà Nội)
+// Điểm mặc định khi mở bản đồ: ĐH Giao thông Vận tải (Số 3 Cầu Giấy, Hà Nội)
 const DEFAULT_CENTER = [21.0281, 105.8034];
 
 const ARCGIS_BASE = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer';
-const ARCGIS_EXTENT = `${HANOI_BBOX.minLng},${HANOI_BBOX.minLat},${HANOI_BBOX.maxLng},${HANOI_BBOX.maxLat}`;
+const ARCGIS_VN_EXTENT = `${VN_BBOX.minLng},${VN_BBOX.minLat},${VN_BBOX.maxLng},${VN_BBOX.maxLat}`;
 
 const GOOGLE_ROAD_URL = 'https://mt{s}.google.com/vt/lyrs=m&hl=vi&gl=VN&x={x}&y={y}&z={z}';
 const GOOGLE_HYBRID_URL = 'https://mt{s}.google.com/vt/lyrs=y&hl=vi&gl=VN&x={x}&y={y}&z={z}';
 
-// Fallback tối giản khi mất kết nối tới API hành chính
-const FALLBACK_HANOI_DISTRICTS = [
-  { code: 1, name: 'Quận Ba Đình', wards: [{ code: 1, name: 'Phường Kim Mã' }, { code: 4, name: 'Phường Ngọc Khánh' }] },
-  { code: 5, name: 'Quận Cầu Giấy', wards: [{ code: 166, name: 'Phường Dịch Vọng' }, { code: 167, name: 'Phường Dịch Vọng Hậu' }, { code: 175, name: 'Phường Trung Hoà' }] },
-  { code: 6, name: 'Quận Đống Đa', wards: [{ code: 223, name: 'Phường Láng Thượng' }, { code: 226, name: 'Phường Láng Hạ' }] },
-  { code: 19, name: 'Quận Nam Từ Liêm', wards: [{ code: 634, name: 'Phường Phú Đô' }, { code: 631, name: 'Phường Mễ Trì' }, { code: 626, name: 'Phường Mỹ Đình 1' }, { code: 628, name: 'Phường Mỹ Đình 2' }] },
-  { code: 21, name: 'Quận Bắc Từ Liêm', wards: [{ code: 601, name: 'Phường Cổ Nhuế 1' }, { code: 604, name: 'Phường Xuân Đỉnh' }] },
-  { code: 9, name: 'Quận Thanh Xuân', wards: [{ code: 343, name: 'Phường Nhân Chính' }, { code: 346, name: 'Phường Thượng Đình' }] },
-  { code: 268, name: 'Quận Hà Đông', wards: [{ code: 9541, name: 'Phường Mộ Lao' }, { code: 9542, name: 'Phường Văn Quán' }] },
+const FALLBACK_PROVINCES = [
+  { code: 1, name: 'Thành phố Hà Nội' },
+  { code: 79, name: 'Thành phố Hồ Chí Minh' },
+  { code: 48, name: 'Thành phố Đà Nẵng' },
+  { code: 31, name: 'Thành phố Hải Phòng' },
+  { code: 92, name: 'Thành phố Cần Thơ' },
 ];
 
 const pinIcon = L.divIcon({
@@ -41,16 +36,18 @@ const pinIcon = L.divIcon({
   iconAnchor: [15, 30],
 });
 
-let cachedHanoiDistricts = null;
+// Cache cây hành chính 63 tỉnh & từng tỉnh (depth=3 gồm cả Quận/Huyện + Phường/Xã)
+let cachedProvinces = null;
+const provinceTreeCache = new Map();
 
-function isInHanoi(lat, lng) {
+function isInVietnam(lat, lng) {
   return (
     Number.isFinite(lat) &&
     Number.isFinite(lng) &&
-    lat >= HANOI_BBOX.minLat &&
-    lat <= HANOI_BBOX.maxLat &&
-    lng >= HANOI_BBOX.minLng &&
-    lng <= HANOI_BBOX.maxLng
+    lat >= VN_BBOX.minLat &&
+    lat <= VN_BBOX.maxLat &&
+    lng >= VN_BBOX.minLng &&
+    lng <= VN_BBOX.maxLng
   );
 }
 
@@ -60,10 +57,21 @@ function normalizeVn(str) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd')
-    .replace(/\b(thanh pho|tp\.?|tinh|quan|q\.?|huyen|h\.?|thi xa|tx\.?|phuong|p\.?|xa|thi tran|tt\.?|ward|district|commune|city)\b/g, '')
+    .replace(
+      /\b(thanh pho|tp\.?|tinh|quan|q\.?|huyen|h\.?|thi xa|tx\.?|phuong|p\.?|xa|thi tran|tt\.?|ward|district|commune|city|province)\b/g,
+      ''
+    )
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function normalizeQueryForArcGis(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/\b(tp\.?\s*hcm|tphcm|sài\s*gòn|sai\s*gon)\b/gi, 'Hồ Chí Minh')
+    .replace(/\b(tp\.?\s*hn|tphn)\b/gi, 'Hà Nội')
+    .replace(/\b(tp\.?\s*đn|tpdn)\b/gi, 'Đà Nẵng');
 }
 
 function extractAddressParts(text) {
@@ -73,64 +81,119 @@ function extractAddressParts(text) {
     .filter(Boolean);
 }
 
-function stripStreetOnly(rawAddr, wardName, districtName) {
+function stripStreetOnly(rawAddr, wardName, districtName, provinceName) {
   if (!rawAddr) return '';
   const parts = extractAddressParts(rawAddr);
   if (parts.length <= 1) return rawAddr.trim();
   const skipSet = new Set(
-    [wardName, districtName, HANOI_PROVINCE, 'ha noi', 'hanoi', 'viet nam', 'vietnam', 'vnm']
+    [wardName, districtName, provinceName, 'viet nam', 'vietnam', 'vnm']
       .map((s) => normalizeVn(s))
       .filter(Boolean)
   );
   const kept = parts.filter((p) => {
+    if (/^\d{5,6}$/.test(p)) return false; // bỏ mã bưu chính 5-6 số của ArcGIS
     const n = normalizeVn(p);
-    if (!n) return false;
-    if (skipSet.has(n)) return false;
+    if (!n || skipSet.has(n)) return false;
     return true;
   });
   return (kept.length > 0 ? kept.slice(0, 2).join(', ') : parts[0]).trim();
 }
 
-async function loadHanoiTree() {
-  if (cachedHanoiDistricts) return cachedHanoiDistricts;
+async function loadProvincesList() {
+  if (cachedProvinces) return cachedProvinces;
   try {
-    const res = await fetch('https://provinces.open-api.vn/api/p/1?depth=3');
-    if (!res.ok) throw new Error('admin api error');
-    const data = await res.json();
-    if (Array.isArray(data?.districts) && data.districts.length > 0) {
-      cachedHanoiDistricts = data.districts;
-      return cachedHanoiDistricts;
+    const res = await fetch('https://provinces.open-api.vn/api/?depth=1');
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        cachedProvinces = data;
+        return cachedProvinces;
+      }
     }
   } catch {
     // fallback below
   }
-  cachedHanoiDistricts = FALLBACK_HANOI_DISTRICTS;
-  return cachedHanoiDistricts;
+  cachedProvinces = FALLBACK_PROVINCES;
+  return cachedProvinces;
+}
+
+async function loadProvinceTree(provinceCode) {
+  if (!provinceCode) return [];
+  if (provinceTreeCache.has(provinceCode)) return provinceTreeCache.get(provinceCode);
+  try {
+    const res = await fetch(`https://provinces.open-api.vn/api/p/${provinceCode}?depth=3`);
+    if (res.ok) {
+      const data = await res.json();
+      const list = Array.isArray(data?.districts) ? data.districts : [];
+      provinceTreeCache.set(provinceCode, list);
+      return list;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
 }
 
 /**
- * Khớp địa chỉ Hà Nội ưu tiên Phường/Xã trước (Ward-First Matching):
- * Giải quyết triệt để trường hợp ArcGIS/OSM trả về "Từ Liêm" chung chung nhưng có "Phú Đô" / "Mễ Trì"
- * -> ánh xạ chuẩn 100% về "Quận Nam Từ Liêm" / "Phường Phú Đô", không bao giờ lệch sang tỉnh khác!
+ * Khớp chính xác Tỉnh/Thành phố (63 tỉnh) từ trường Region của ArcGIS.
+ * Chỉ khớp tuyệt đối theo tên chuẩn không dấu — tránh hoàn toàn lỗi "Hà Nội" nhảy sang "Hà Tĩnh"!
  */
-function resolveHanoiAdmin(districts, rawTexts = []) {
+function matchProvinceStrict(provinces, rawCandidates = []) {
+  if (!Array.isArray(provinces) || provinces.length === 0) return null;
+  const cleaned = [];
+  for (const raw of rawCandidates) {
+    for (const part of extractAddressParts(raw)) {
+      let n = normalizeVn(part);
+      if (n === 'hcm' || n === 'tphcm' || n === 'ho chi minh city' || n === 'sai gon') n = 'ho chi minh';
+      if (n === 'hanoi' || n === 'hn') n = 'ha noi';
+      if (n === 'danang') n = 'da nang';
+      if (n === 'haiphong') n = 'hai phong';
+      if (n === 'cantho') n = 'can tho';
+      if (n === 'thua thien hue' || n === 'hue') n = 'thua thien hue';
+      if (n === 'ba ria vung tau' || n === 'vung tau') n = 'ba ria vung tau';
+      if (n) cleaned.push(n);
+    }
+  }
+  for (const cand of cleaned) {
+    const exact = provinces.find((p) => normalizeVn(p.name) === cand);
+    if (exact) return exact;
+  }
+  // Fallback chỉ khi chuỗi dài >= 5 ký tự và bao chứa nhau trọn vẹn theo ranh giới từ
+  for (const cand of cleaned) {
+    if (cand.length < 5) continue;
+    const match = provinces.find((p) => {
+      const np = normalizeVn(p.name);
+      return np === cand || (np.length >= 5 && (cand === np || cand.endsWith(` ${np}`) || cand.startsWith(`${np} `)));
+    });
+    if (match) return match;
+  }
+  return null;
+}
+
+/**
+ * Khớp Quận/Huyện & Phường/Xã bên trong đúng Tỉnh/Thành vừa xác định (District + Ward-First Matching).
+ * Xử lý triệt để các tên cũ từ bản đồ quốc tế (VD: "Từ Liêm" + "Phú Đô" -> Quận Nam Từ Liêm / Phường Phú Đô;
+ * "Thạnh Mỹ Tây" + "Phường 22" -> Quận Bình Thạnh / Phường 22).
+ */
+function resolveDistrictAndWard(districts, rawTexts = [], provinceName = '') {
   if (!Array.isArray(districts) || districts.length === 0) {
     return { districtName: '', wardName: '' };
   }
-
+  const normProv = normalizeVn(provinceName);
   const normalizedCandidates = [];
   const seen = new Set();
+
   for (const item of rawTexts) {
     for (const part of extractAddressParts(item)) {
       const n = normalizeVn(part);
-      if (n && n.length >= 2 && n !== 'ha noi' && n !== 'hanoi' && !seen.has(n)) {
+      if (n && n !== normProv && n !== 'viet nam' && n !== 'vietnam' && !seen.has(n)) {
         seen.add(n);
         normalizedCandidates.push(n);
       }
     }
   }
 
-  // Bước 1: Tìm Quận/Huyện khớp chính xác trước (nếu có)
+  // Bước 1: Tìm Quận/Huyện khớp chính xác trước
   let exactDistrict = null;
   for (const cand of normalizedCandidates) {
     const d = districts.find((item) => normalizeVn(item.name) === cand);
@@ -140,7 +203,7 @@ function resolveHanoiAdmin(districts, rawTexts = []) {
     }
   }
 
-  // Bước 2: Nếu đã có Quận/Huyện chính xác -> tìm Phường/Xã trong Quận đó
+  // Bước 2: Nếu đã có Quận/Huyện chính xác -> khớp Phường/Xã bên trong Quận đó
   if (exactDistrict) {
     const wards = exactDistrict.wards || [];
     for (const cand of normalizedCandidates) {
@@ -157,14 +220,13 @@ function resolveHanoiAdmin(districts, rawTexts = []) {
     return { districtName: exactDistrict.name, wardName: '' };
   }
 
-  // Bước 3 (Ward-First): Tìm Phường/Xã trên toàn bộ 30 Quận/Huyện Hà Nội
-  // Hỗ trợ khi ArcGIS trả "Từ Liêm" thay vì "Nam Từ Liêm" / "Bắc Từ Liêm"
+  // Bước 3 (Ward-First): Khớp Phường/Xã trên toàn bộ các Quận/Huyện của Tỉnh đó
   const exactWardMatches = [];
   for (const cand of normalizedCandidates) {
     for (const d of districts) {
       for (const w of d.wards || []) {
         if (normalizeVn(w.name) === cand) {
-          exactWardMatches.push({ district: d, ward: w, cand });
+          exactWardMatches.push({ district: d, ward: w });
         }
       }
     }
@@ -178,16 +240,15 @@ function resolveHanoiAdmin(districts, rawTexts = []) {
   }
 
   if (exactWardMatches.length > 1) {
-    // Ưu tiên cặp có Quận gần khớp với 1 candidate (VD: "tu liem" khớp "nam tu liem")
     const hinted = exactWardMatches.find((m) => {
       const nd = normalizeVn(m.district.name);
-      return normalizedCandidates.some((c) => nd.includes(c) || c.includes(nd));
+      return normalizedCandidates.some((c) => c.length >= 3 && (nd.includes(c) || c.includes(nd)));
     });
     const best = hinted || exactWardMatches[0];
     return { districtName: best.district.name, wardName: best.ward.name };
   }
 
-  // Bước 4: Tìm Phường/Xã chứa trong chuỗi địa chỉ (VD: "ngõ 101 phú đô" -> chứa "phu do")
+  // Bước 4: Khớp Phường/Xã nằm trong chuỗi số nhà/ngõ (VD: "ngõ 101 phú đô" -> chứa "phu do")
   for (const cand of normalizedCandidates) {
     let bestMatch = null;
     for (const d of districts) {
@@ -205,11 +266,12 @@ function resolveHanoiAdmin(districts, rawTexts = []) {
     }
   }
 
-  // Bước 5: Tìm Quận/Huyện chứa trong candidate (chỉ so khớp khi chuỗi dài >= 4 để không khớp bậy)
+  // Bước 5: Khớp Quận/Huyện chứa trong candidate (chỉ khi chuỗi dài >= 4 ký tự)
   for (const cand of normalizedCandidates) {
+    if (cand.length < 4) continue;
     const partialD = districts.find((d) => {
       const nd = normalizeVn(d.name);
-      return nd.length >= 4 && (cand.includes(nd) || (cand.length >= 4 && nd.includes(cand)));
+      return nd.length >= 4 && (cand.includes(nd) || nd.includes(cand));
     });
     if (partialD) {
       return { districtName: partialD.name, wardName: '' };
@@ -220,9 +282,8 @@ function resolveHanoiAdmin(districts, rawTexts = []) {
 }
 
 /**
- * Bộ chọn địa chỉ & Bản đồ ĐỘ CHÍNH XÁC CAO chuyên biệt cho THÀNH PHỐ HÀ NỘI.
- * - Hành chính: 30 Quận/Huyện & 579 Phường/Xã chuẩn của Hà Nội.
- * - Geocoding / Reverse Geocoding: ArcGIS World GeocodeServer (chuyên điểm địa chỉ ngõ/số nhà Hà Nội) + Google Maps VN tiles.
+ * Bộ chọn địa chỉ & Bản đồ toàn quốc Việt Nam (63 Tỉnh/Thành -> Quận/Huyện -> Phường/Xã).
+ * Sử dụng ArcGIS World GeocodeServer (chuẩn số nhà/ngõ toàn Việt Nam) + Google Maps VN tiles.
  */
 export default function VietnamAddressPicker({
   value = {},
@@ -237,6 +298,7 @@ export default function VietnamAddressPicker({
   const accuracyCircleRef = useRef(null);
   const searchDebounceRef = useRef(null);
 
+  const [provinces, setProvinces] = useState([]);
   const [districts, setDistricts] = useState([]);
   const [loadingAdmin, setLoadingAdmin] = useState(false);
 
@@ -250,11 +312,12 @@ export default function VietnamAddressPicker({
 
   const latestValueRef = useRef(value);
   const latestOnChangeRef = useRef(onChange);
-  const latestDistrictsRef = useRef(districts);
+  const latestProvincesRef = useRef(provinces);
   latestValueRef.current = value;
   latestOnChangeRef.current = onChange;
-  latestDistrictsRef.current = districts;
+  latestProvincesRef.current = provinces;
 
+  const tinhThanh = value?.tinhThanh || '';
   const quanHuyen = value?.quanHuyen || '';
   const xaPhuong = value?.xaPhuong || '';
   const duongSoNha = value?.duongSoNha || '';
@@ -262,28 +325,21 @@ export default function VietnamAddressPicker({
   const emit = (patch) => {
     const cur = latestValueRef.current || {};
     latestOnChangeRef.current?.({
+      tinhThanh: cur.tinhThanh || '',
       quanHuyen: cur.quanHuyen || '',
       xaPhuong: cur.xaPhuong || '',
       duongSoNha: cur.duongSoNha || '',
       ...patch,
-      tinhThanh: HANOI_PROVINCE,
     });
   };
 
-  // Tự động chuẩn hóa tỉnh thành về Thành phố Hà Nội nếu đang trống
-  useEffect(() => {
-    if (value?.tinhThanh !== HANOI_PROVINCE) {
-      emit({ tinhThanh: HANOI_PROVINCE });
-    }
-  }, []);
-
-  // 1. Tải toàn bộ cây 30 Quận/Huyện & 579 Phường/Xã Hà Nội trong 1 lần gọi
+  // 1. Tải danh sách 63 Tỉnh/Thành Việt Nam
   useEffect(() => {
     let active = true;
     setLoadingAdmin(true);
-    loadHanoiTree()
+    loadProvincesList()
       .then((list) => {
-        if (active) setDistricts(list);
+        if (active) setProvinces(list);
       })
       .finally(() => {
         if (active) setLoadingAdmin(false);
@@ -293,6 +349,26 @@ export default function VietnamAddressPicker({
     };
   }, []);
 
+  // 2. Khi chọn Tỉnh/Thành -> tải trọn bộ cây Quận/Huyện + Phường/Xã của tỉnh đó (1 request, có cache)
+  useEffect(() => {
+    if (!tinhThanh || provinces.length === 0) {
+      setDistricts([]);
+      return;
+    }
+    const matched = matchProvinceStrict(provinces, [tinhThanh]);
+    if (!matched) {
+      setDistricts([]);
+      return;
+    }
+    let active = true;
+    loadProvinceTree(matched.code).then((list) => {
+      if (active) setDistricts(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [tinhThanh, provinces]);
+
   const currentWards = useMemo(() => {
     if (!quanHuyen || districts.length === 0) return [];
     const normD = normalizeVn(quanHuyen);
@@ -301,25 +377,25 @@ export default function VietnamAddressPicker({
   }, [quanHuyen, districts]);
 
   const moveMapTo = (lat, lng, zoom = 16) => {
-    if (!isInHanoi(lat, lng)) return;
+    if (!isInVietnam(lat, lng)) return;
     setCoords([lat, lng]);
     mapRef.current?.flyTo([lat, lng], zoom, { duration: 0.55 });
     markerRef.current?.setLatLng([lat, lng]);
   };
 
-  // Forward geocode bằng ArcGIS trong Hà Nội khi user chọn Quận / Phường từ dropdown
-  const flyToHanoiPlace = async (queryText, zoom = 14) => {
+  // Forward geocode bằng ArcGIS toàn Việt Nam khi user chọn dropdown Tỉnh / Quận / Phường
+  const flyToVietnamPlace = async (queryText, zoom = 14) => {
     if (!queryText || !mapRef.current) return;
     try {
       const url =
         `${ARCGIS_BASE}/findAddressCandidates?f=json&countryCode=VNM&langCode=vi&maxLocations=1` +
-        `&searchExtent=${encodeURIComponent(ARCGIS_EXTENT)}` +
-        `&SingleLine=${encodeURIComponent(`${queryText}, Hà Nội, Việt Nam`)}`;
+        `&searchExtent=${encodeURIComponent(ARCGIS_VN_EXTENT)}` +
+        `&SingleLine=${encodeURIComponent(`${queryText}, Việt Nam`)}`;
       const res = await fetch(url);
       if (!res.ok) return;
       const data = await res.json();
       const cand = data?.candidates?.[0];
-      if (cand?.location && isInHanoi(cand.location.y, cand.location.x)) {
+      if (cand?.location && isInVietnam(cand.location.y, cand.location.x)) {
         moveMapTo(cand.location.y, cand.location.x, zoom);
       }
     } catch {
@@ -327,10 +403,37 @@ export default function VietnamAddressPicker({
     }
   };
 
-  // Reverse geocode siêu chính xác tại Hà Nội bằng ArcGIS World GeocodeServer (kèm fallback Nominatim trong Hà Nội)
-  const reverseGeocodeHanoi = async (lat, lng) => {
-    if (!isInHanoi(lat, lng)) {
-      message.warning('ShoeStore hiện chỉ hỗ trợ định vị giao hàng trong phạm vi Thành phố Hà Nội');
+  // Ánh xạ dữ liệu trả về từ ArcGIS sang đúng 3 cấp hành chính Việt Nam (Tỉnh -> Quận -> Phường)
+  const applyArcGisAddress = async ({ regionCands = [], detailTexts = [], rawStreet = '' }) => {
+    const provList =
+      latestProvincesRef.current.length > 0 ? latestProvincesRef.current : await loadProvincesList();
+    const matchedProv = matchProvinceStrict(provList, [...regionCands, ...detailTexts]);
+
+    let finalTinh = matchedProv ? matchedProv.name : latestValueRef.current?.tinhThanh || '';
+    let finalQuan = '';
+    let finalXa = '';
+
+    if (matchedProv) {
+      const distList = await loadProvinceTree(matchedProv.code);
+      setDistricts(distList);
+      const resolved = resolveDistrictAndWard(distList, detailTexts, matchedProv.name);
+      finalQuan = resolved.districtName;
+      finalXa = resolved.wardName;
+    }
+
+    const cleanStreet = stripStreetOnly(rawStreet, finalXa, finalQuan, finalTinh);
+    emit({
+      tinhThanh: finalTinh,
+      quanHuyen: finalQuan || (finalTinh === latestValueRef.current?.tinhThanh ? latestValueRef.current?.quanHuyen || '' : ''),
+      xaPhuong: finalXa || '',
+      duongSoNha: cleanStreet || latestValueRef.current?.duongSoNha || '',
+    });
+  };
+
+  // Reverse geocode chuẩn toàn quốc bằng ArcGIS World GeocodeServer
+  const reverseGeocodeVietnam = async (lat, lng) => {
+    if (!isInVietnam(lat, lng)) {
+      message.warning('Vui lòng chọn vị trí giao hàng trong lãnh thổ Việt Nam');
       return;
     }
     setResolvingPin(true);
@@ -341,26 +444,13 @@ export default function VietnamAddressPicker({
       const data = await res.json();
       const a = data?.address || {};
 
-      const rawTexts = [
-        a.Address,
-        a.Neighborhood,
-        a.District,
-        a.City,
-        a.Subregion,
-        a.LongLabel,
-      ].filter(Boolean);
-
-      const { districtName, wardName } = resolveHanoiAdmin(latestDistrictsRef.current, rawTexts);
-      const cleanStreet = stripStreetOnly(a.Address || a.PlaceName || a.ShortLabel || '', wardName, districtName);
-
-      emit({
-        tinhThanh: HANOI_PROVINCE,
-        quanHuyen: districtName || latestValueRef.current?.quanHuyen || '',
-        xaPhuong: wardName || (districtName ? '' : latestValueRef.current?.xaPhuong || ''),
-        duongSoNha: cleanStreet || latestValueRef.current?.duongSoNha || '',
+      await applyArcGisAddress({
+        regionCands: [a.Region, a.Subregion].filter(Boolean),
+        detailTexts: [a.Address, a.Neighborhood, a.District, a.City, a.Subregion, a.LongLabel].filter(Boolean),
+        rawStreet: a.Address || a.PlaceName || a.ShortLabel || '',
       });
     } catch {
-      // Fallback sang Nominatim nhưng vẫn khóa chặt trong cây hành chính Hà Nội
+      // Fallback sang Nominatim nếu ArcGIS tạm nghẽn mạng
       try {
         const res = await fetch(
           `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=vi`
@@ -368,23 +458,19 @@ export default function VietnamAddressPicker({
         if (res.ok) {
           const data = await res.json();
           const a = data?.address || {};
-          const rawTexts = [
-            a.quarter,
-            a.suburb,
-            a.neighbourhood,
-            a.village,
-            a.city_district,
-            a.district,
-            a.county,
-            data?.display_name,
-          ].filter(Boolean);
-          const { districtName, wardName } = resolveHanoiAdmin(latestDistrictsRef.current, rawTexts);
-          const rawStreet = [a.house_number, a.road].filter(Boolean).join(' ') || data?.name || '';
-          emit({
-            tinhThanh: HANOI_PROVINCE,
-            quanHuyen: districtName || latestValueRef.current?.quanHuyen || '',
-            xaPhuong: wardName || '',
-            duongSoNha: stripStreetOnly(rawStreet, wardName, districtName) || latestValueRef.current?.duongSoNha || '',
+          await applyArcGisAddress({
+            regionCands: [a.city, a.state, a.province].filter(Boolean),
+            detailTexts: [
+              a.quarter,
+              a.suburb,
+              a.neighbourhood,
+              a.village,
+              a.city_district,
+              a.district,
+              a.county,
+              data?.display_name,
+            ].filter(Boolean),
+            rawStreet: [a.house_number, a.road].filter(Boolean).join(' ') || data?.name || '',
           });
         }
       } catch {
@@ -395,16 +481,16 @@ export default function VietnamAddressPicker({
     }
   };
 
-  // 2. Khởi tạo bản đồ Google Maps khóa trong phạm vi Thành phố Hà Nội
+  // 3. Khởi tạo bản đồ Google Maps khóa trong lãnh thổ Việt Nam
   useEffect(() => {
     if (!mapDivRef.current || mapRef.current) return;
 
     const map = L.map(mapDivRef.current, {
       center: DEFAULT_CENTER,
       zoom: 14,
-      minZoom: 10,
+      minZoom: 5,
       maxZoom: 19,
-      maxBounds: HANOI_BOUNDS,
+      maxBounds: VN_BOUNDS,
       maxBoundsViscosity: 1.0,
       scrollWheelZoom: true,
     });
@@ -412,7 +498,7 @@ export default function VietnamAddressPicker({
     const layer = L.tileLayer(GOOGLE_ROAD_URL, {
       subdomains: ['0', '1', '2', '3'],
       maxZoom: 20,
-      attribution: '&copy; Google Maps · ArcGIS Hà Nội',
+      attribution: '&copy; Google Maps · ArcGIS Việt Nam',
     }).addTo(map);
 
     const marker = L.marker(DEFAULT_CENTER, {
@@ -422,24 +508,24 @@ export default function VietnamAddressPicker({
 
     marker.on('dragend', () => {
       const pos = marker.getLatLng();
-      if (!isInHanoi(pos.lat, pos.lng)) {
+      if (!isInVietnam(pos.lat, pos.lng)) {
         marker.setLatLng(DEFAULT_CENTER);
-        message.warning('Chỉ hỗ trợ định vị giao hàng trong phạm vi Thành phố Hà Nội');
+        message.warning('Chỉ hỗ trợ giao hàng trong lãnh thổ Việt Nam');
         return;
       }
       setCoords([pos.lat, pos.lng]);
-      reverseGeocodeHanoi(pos.lat, pos.lng);
+      reverseGeocodeVietnam(pos.lat, pos.lng);
     });
 
     map.on('click', (e) => {
       const { lat, lng } = e.latlng;
-      if (!isInHanoi(lat, lng)) {
-        message.warning('Chỉ hỗ trợ định vị giao hàng trong phạm vi Thành phố Hà Nội');
+      if (!isInVietnam(lat, lng)) {
+        message.warning('Chỉ hỗ trợ giao hàng trong lãnh thổ Việt Nam');
         return;
       }
       marker.setLatLng([lat, lng]);
       setCoords([lat, lng]);
-      reverseGeocodeHanoi(lat, lng);
+      reverseGeocodeVietnam(lat, lng);
     });
 
     mapRef.current = map;
@@ -465,22 +551,21 @@ export default function VietnamAddressPicker({
     tileLayerRef.current.setUrl(mapStyle === 'satellite' ? GOOGLE_HYBRID_URL : GOOGLE_ROAD_URL);
   }, [mapStyle]);
 
-  // Tìm kiếm địa chỉ siêu chuẩn trong Hà Nội qua ArcGIS World GeocodeServer
-  const executeHanoiSearch = async (rawInput, showEmptyMsg = false) => {
-    const q = String(rawInput || '').trim();
+  // Tìm kiếm địa chỉ toàn quốc Việt Nam qua ArcGIS World GeocodeServer
+  const executeVietnamSearch = async (rawInput, showEmptyMsg = false) => {
+    const q = normalizeQueryForArcGis(rawInput);
     if (q.length < 2) {
       setSearchResults([]);
       return;
     }
     setSearching(true);
     try {
-      const queryWithCity = /hà\s*nội|ha\s*noi|hanoi/i.test(q) ? q : `${q}, Hà Nội`;
+      const fullQuery = /việt\s*nam|viet\s*nam/i.test(q) ? q : `${q}, Việt Nam`;
       const url =
         `${ARCGIS_BASE}/findAddressCandidates?f=json&countryCode=VNM&langCode=vi&maxLocations=6` +
-        `&outFields=Match_addr,Place_addr,StAddr,Nbrhd,District,City,Subregion,Addr_type` +
-        `&searchExtent=${encodeURIComponent(ARCGIS_EXTENT)}` +
-        `&location=105.8048,21.0285` +
-        `&SingleLine=${encodeURIComponent(queryWithCity)}`;
+        `&outFields=Match_addr,Place_addr,StAddr,Nbrhd,District,City,Subregion,Region` +
+        `&searchExtent=${encodeURIComponent(ARCGIS_VN_EXTENT)}` +
+        `&SingleLine=${encodeURIComponent(fullQuery)}`;
 
       const res = await fetch(url);
       if (!res.ok) throw new Error('arcgis search failed');
@@ -491,7 +576,7 @@ export default function VietnamAddressPicker({
       for (const c of data?.candidates || []) {
         const lat = c.location?.y;
         const lng = c.location?.x;
-        if (!isInHanoi(lat, lng)) continue;
+        if (!isInVietnam(lat, lng)) continue;
         const key = `${lat.toFixed(4)}_${lng.toFixed(4)}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -500,36 +585,32 @@ export default function VietnamAddressPicker({
         const label = attr.Match_addr || c.address || attr.Place_addr || '';
         if (!label) continue;
 
-        const rawTexts = [
-          q,
-          attr.StAddr,
-          attr.Nbrhd,
-          attr.District,
-          attr.City,
-          attr.Subregion,
-          label,
-        ].filter(Boolean);
-        const { districtName, wardName } = resolveHanoiAdmin(latestDistrictsRef.current, rawTexts);
-        const street = stripStreetOnly(attr.StAddr || label, wardName, districtName);
-
         list.push({
           id: `arc_${key}`,
           lat,
           lng,
           label,
-          districtName,
-          wardName,
-          street,
-          score: c.score,
+          region: attr.Region || '',
+          regionCands: [attr.Region, attr.Subregion].filter(Boolean),
+          detailTexts: [
+            q,
+            attr.StAddr,
+            attr.Nbrhd,
+            attr.District,
+            attr.City,
+            attr.Subregion,
+            label,
+          ].filter(Boolean),
+          rawStreet: attr.StAddr || label,
         });
       }
 
       setSearchResults(list);
       if (showEmptyMsg && list.length === 0) {
-        message.info('Không tìm thấy địa chỉ này tại Hà Nội — hãy thử gõ rõ tên ngõ/phố + tên phường/quận (VD: Ngõ 101 Phú Đô, Nam Từ Liêm)');
+        message.info('Không tìm thấy địa chỉ này tại Việt Nam — hãy nhập thêm tên Quận/Tỉnh (VD: Ngõ 101 Phú Đô, Nam Từ Liêm, Hà Nội)');
       }
     } catch {
-      if (showEmptyMsg) message.error('Không kết nối được dịch vụ tìm kiếm bản đồ Hà Nội');
+      if (showEmptyMsg) message.error('Không kết nối được dịch vụ tìm kiếm bản đồ');
     } finally {
       setSearching(false);
     }
@@ -543,20 +624,20 @@ export default function VietnamAddressPicker({
       return;
     }
     searchDebounceRef.current = setTimeout(() => {
-      executeHanoiSearch(val, false);
+      executeVietnamSearch(val, false);
     }, 420);
   };
 
-  const handleSelectSuggestion = (item) => {
+  const handleSelectSuggestion = async (item) => {
     moveMapTo(item.lat, item.lng, 17);
     setSearchResults([]);
     setSearchQuery(item.label);
-    emit({
-      tinhThanh: HANOI_PROVINCE,
-      quanHuyen: item.districtName || latestValueRef.current?.quanHuyen || '',
-      xaPhuong: item.wardName || '',
-      duongSoNha: item.street || latestValueRef.current?.duongSoNha || '',
-    });
+    setResolvingPin(true);
+    try {
+      await applyArcGisAddress(item);
+    } finally {
+      setResolvingPin(false);
+    }
   };
 
   const handleLocateMe = () => {
@@ -568,9 +649,9 @@ export default function VietnamAddressPicker({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude, accuracy } = pos.coords;
-        if (!isInHanoi(latitude, longitude)) {
+        if (!isInVietnam(latitude, longitude)) {
           setLocating(false);
-          message.warning('Vị trí GPS hiện tại nằm ngoài Thành phố Hà Nội — vui lòng chọn địa chỉ trong Hà Nội');
+          message.warning('Vị trí GPS hiện tại nằm ngoài lãnh thổ Việt Nam');
           return;
         }
         moveMapTo(latitude, longitude, 17);
@@ -586,9 +667,9 @@ export default function VietnamAddressPicker({
             weight: 1,
           }).addTo(mapRef.current);
         }
-        reverseGeocodeHanoi(latitude, longitude);
+        reverseGeocodeVietnam(latitude, longitude);
         setLocating(false);
-        message.success('Đã định vị chính xác vị trí của bạn tại Hà Nội!');
+        message.success('Đã ghim chính xác vị trí hiện tại của bạn tại Việt Nam!');
       },
       () => {
         setLocating(false);
@@ -600,17 +681,25 @@ export default function VietnamAddressPicker({
 
   return (
     <div className="space-y-3">
-      {/* 3 cấp hành chính chuẩn Thành phố Hà Nội */}
+      {/* 3 cấp hành chính chuẩn 63 Tỉnh/Thành Việt Nam */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div>
           <label className="block text-xs text-shp-muted mb-1">
             Tỉnh / Thành phố <span className="text-shp">*</span>
           </label>
-          <Input
-            value={HANOI_PROVINCE}
-            readOnly
-            suffix={<Tag color="volcano" className="m-0! text-[10px]! leading-tight">Hà Nội</Tag>}
-            className="bg-[#fafafa]! font-medium!"
+          <Select
+            showSearch
+            allowClear
+            loading={loadingAdmin}
+            placeholder="Chọn Tỉnh / Thành phố"
+            className="w-full"
+            value={tinhThanh || undefined}
+            optionFilterProp="label"
+            options={provinces.map((p) => ({ value: p.name, label: p.name }))}
+            onChange={(val) => {
+              emit({ tinhThanh: val || '', quanHuyen: '', xaPhuong: '' });
+              if (val) flyToVietnamPlace(val, 11);
+            }}
           />
         </div>
 
@@ -621,15 +710,15 @@ export default function VietnamAddressPicker({
           <Select
             showSearch
             allowClear
-            loading={loadingAdmin}
-            placeholder="Chọn Quận / Huyện Hà Nội"
+            disabled={!tinhThanh}
+            placeholder={tinhThanh ? 'Chọn Quận / Huyện' : 'Chọn Tỉnh/Thành trước'}
             className="w-full"
             value={quanHuyen || undefined}
             optionFilterProp="label"
             options={districts.map((d) => ({ value: d.name, label: d.name }))}
             onChange={(val) => {
               emit({ quanHuyen: val || '', xaPhuong: '' });
-              if (val) flyToHanoiPlace(val, 13);
+              if (val) flyToVietnamPlace(`${val}, ${tinhThanh}`, 13);
             }}
           />
         </div>
@@ -649,7 +738,7 @@ export default function VietnamAddressPicker({
             options={currentWards.map((w) => ({ value: w.name, label: w.name }))}
             onChange={(val) => {
               emit({ xaPhuong: val || '' });
-              if (val) flyToHanoiPlace(`${val}, ${quanHuyen}`, 15);
+              if (val) flyToVietnamPlace(`${val}, ${quanHuyen}, ${tinhThanh}`, 15);
             }}
           />
         </div>
@@ -661,29 +750,29 @@ export default function VietnamAddressPicker({
           Địa chỉ cụ thể (Số nhà, ngõ, tên đường, tòa nhà...) <span className="text-shp">*</span>
         </label>
         <Input
-          placeholder="VD: Ngõ 101 Phú Đô / Số 3 Phố Cầu Giấy"
+          placeholder="VD: Ngõ 101 Phú Đô / Số 3 Phố Cầu Giấy / 208 Nguyễn Hữu Cảnh"
           value={duongSoNha}
           onChange={(e) => emit({ duongSoNha: e.target.value })}
         />
       </div>
 
-      {/* Khối Bản đồ Hà Nội (Google Maps VN + ArcGIS Geocoding chính xác tới ngõ/số nhà) */}
+      {/* Khối Bản đồ toàn quốc Việt Nam (ArcGIS World GeocodeServer + Google Maps VN) */}
       <div className="border border-shp-border rounded-[2px] overflow-hidden bg-white">
         <div className="bg-[#fafafa] px-3 py-2 border-b border-shp-border flex flex-wrap items-center gap-2">
           <div className="flex-1 min-w-[200px] flex items-center gap-1.5">
             <Input
               size="small"
               prefix={<SearchOutlined className="text-black/35" />}
-              placeholder="Tìm ngõ, phố, chung cư tại Hà Nội (VD: Ngõ 101 Phú Đô, Nam Từ Liêm)..."
+              placeholder="Tìm ngõ, phố, tòa nhà toàn Việt Nam (VD: Ngõ 101 Phú Đô, Hà Nội)..."
               value={searchQuery}
               onChange={(e) => handleSearchInputChange(e.target.value)}
-              onPressEnter={() => executeHanoiSearch(searchQuery, true)}
+              onPressEnter={() => executeVietnamSearch(searchQuery, true)}
             />
             <Button
               size="small"
               type="primary"
               loading={searching}
-              onClick={() => executeHanoiSearch(searchQuery, true)}
+              onClick={() => executeVietnamSearch(searchQuery, true)}
             >
               Tìm
             </Button>
@@ -706,7 +795,7 @@ export default function VietnamAddressPicker({
           </Button>
         </div>
 
-        {/* Gợi ý tìm kiếm chuẩn xác trong Hà Nội */}
+        {/* Gợi ý tìm kiếm chuẩn xác tại Việt Nam */}
         {searchResults.length > 0 && (
           <div className="max-h-44 overflow-y-auto divide-y divide-shp-border border-b border-shp-border bg-white">
             {searchResults.map((item) => (
@@ -714,18 +803,14 @@ export default function VietnamAddressPicker({
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectSuggestion(item)}
-                className="w-full text-left px-3 py-2 text-xs hover:bg-shp-light flex items-start justify-between gap-2 bg-transparent border-0 cursor-pointer"
+                className="w-full text-left px-3 py-2 text-xs hover:bg-shp-light flex items-start gap-2 bg-transparent border-0 cursor-pointer"
               >
-                <div className="flex items-start gap-2 min-w-0">
-                  <EnvironmentFilled className="text-shp mt-0.5 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-shp-text font-medium leading-snug">{item.label}</div>
-                    {(item.wardName || item.districtName) && (
-                      <div className="text-[11px] text-emerald-700 mt-0.5">
-                        Khớp chuẩn: {[item.wardName, item.districtName, HANOI_PROVINCE].filter(Boolean).join(', ')}
-                      </div>
-                    )}
-                  </div>
+                <EnvironmentFilled className="text-shp mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-shp-text font-medium leading-snug">{item.label}</div>
+                  {item.region && (
+                    <div className="text-[11px] text-emerald-700 mt-0.5">Khu vực: {item.region}, Việt Nam</div>
+                  )}
                 </div>
               </button>
             ))}
@@ -745,9 +830,9 @@ export default function VietnamAddressPicker({
         </div>
 
         <div className="px-3 py-1.5 bg-[#fafafa] border-t border-shp-border flex flex-wrap items-center justify-between gap-2 text-[11px] text-shp-muted">
-          <span>Bản đồ giao hàng Hà Nội (ArcGIS + Google Maps) · Click hoặc kéo ghim đỏ để tự điền chuẩn Quận / Phường</span>
+          <span>Bản đồ giao hàng toàn Việt Nam (ArcGIS + Google Maps) · Click hoặc kéo ghim đỏ để tự điền chuẩn Tỉnh / Quận / Phường</span>
           <span className="font-mono">
-            HN: {coords[0].toFixed(5)}, {coords[1].toFixed(5)}
+            VN: {coords[0].toFixed(5)}, {coords[1].toFixed(5)}
           </span>
         </div>
       </div>

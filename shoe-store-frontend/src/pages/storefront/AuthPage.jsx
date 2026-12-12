@@ -239,7 +239,7 @@ export default function AuthPage() {
           <div className="space-y-2">
             <div className="text-4xl font-bold tracking-tight">ShoeStore GTVT</div>
             <p className="text-lg text-white/90 max-w-md m-0">
-              Hệ thống bán lẻ giày thể thao chính hãng tại Hà Nội — Bảo mật xác thực SĐT OTP &amp; tích điểm thành viên
+              Hệ thống bán lẻ giày thể thao chính hãng toàn quốc — Bảo mật xác thực SĐT OTP &amp; tích điểm thành viên
             </p>
           </div>
           <div className="grid grid-cols-3 gap-4 pt-2 max-w-lg w-full text-xs">
@@ -249,7 +249,7 @@ export default function AuthPage() {
             </div>
             <div className="bg-white/15 rounded-[3px] p-3 flex flex-col items-center gap-1.5">
               <TruckOutlined className="text-2xl" />
-              <span>Giao nhanh Hà Nội</span>
+              <span>Freeship toàn quốc</span>
             </div>
             <div className="bg-white/15 rounded-[3px] p-3 flex flex-col items-center gap-1.5">
               <UserOutlined className="text-2xl" />

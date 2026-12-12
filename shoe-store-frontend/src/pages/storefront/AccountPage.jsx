@@ -71,7 +71,7 @@ const ADDRESS_TYPE_LABELS = {
 const RATE_DESC = ['Tệ', 'Không hài lòng', 'Bình thường', 'Hài lòng', 'Tuyệt vời'];
 
 const EMPTY_LOC = {
-  tinhThanh: 'Thành phố Hà Nội',
+  tinhThanh: '',
   quanHuyen: '',
   xaPhuong: '',
   duongSoNha: '',
@@ -1109,7 +1109,7 @@ export default function AccountPage() {
                 <div>
                   <h1 className="text-lg font-medium text-shp-text m-0">Địa Chỉ Của Tôi</h1>
                   <p className="text-xs text-shp-muted mt-0.5 mb-0">
-                    Quản lý sổ địa chỉ giao hàng nhanh tại Thành phố Hà Nội với bản đồ định vị chính xác
+                    Quản lý sổ địa chỉ giao hàng toàn quốc 63 Tỉnh/Thành phố với bản đồ định vị ArcGIS chính xác
                   </p>
                 </div>
                 <Button type="primary" icon={<PlusOutlined />} onClick={openAddAddressModal}>

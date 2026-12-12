@@ -47,7 +47,7 @@ const ADDRESS_TYPE_LABELS = {
 };
 
 const EMPTY_LOC = {
-  tinhThanh: 'Thành phố Hà Nội',
+  tinhThanh: '',
   quanHuyen: '',
   xaPhuong: '',
   duongSoNha: '',
